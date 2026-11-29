@@ -15,6 +15,8 @@ spec:
       parameters:
       - name: operatorConfig.hostname
         value: k8s-operator-{{ .Values.variant }}
+      - name: fullnameOverride
+        value: tailscale
     chart: tailscale-operator
   - path: applications-content/tailscale/overlays/{{ .Values.variant }}
     repoURL: https://github.com/perilousApricot/hlb
