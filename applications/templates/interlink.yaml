@@ -1,0 +1,24 @@
+# interLink mustard site: root app-of-apps pointing into
+# https://github.com/PerilousApricot/interlink-gitops (apps-mustard tree).
+# The child "interlink" Application there is multi-source (values dir + csr
+# approver + site sealed-secret + interlink helm chart 0.6.2). Sync is manual
+# by design on that repo's side; the interlink pods live in ns `interlink`,
+# NOT hlb.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: interlink-platform
+  namespace: hlb
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/PerilousApricot/interlink-gitops.git
+    targetRevision: main
+    path: apps-mustard
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: hlb
+  syncPolicy:
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
