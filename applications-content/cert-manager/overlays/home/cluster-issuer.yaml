@@ -1,0 +1,23 @@
+# Live ACME issuer (DNS-01 via DigitalOcean). Wildcard certs for
+# downdetectordetector.com + partymansion.biz. Token comes from the
+# sealed secret in this overlay.
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: digitalocean-issuer
+spec:
+  acme:
+    email: andrew.melo@gmail.com
+    server: https://acme-v02.api.letsencrypt.org/directory
+    privateKeySecretRef:
+      name: letsencrypt-prod
+    solvers:
+    - dns01:
+        digitalocean:
+          tokenSecretRef:
+            name: digitalocean-dns
+            key: access-token
+      selector:
+        dnsZones:
+        - downdetectordetector.com
+        - partymansion.biz

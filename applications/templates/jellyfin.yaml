@@ -8,8 +8,8 @@ spec:
     namespace: jellyfin
     server: https://kubernetes.default.svc
   project: default
-  source:
-    chart: jellyfin
+  sources:
+  - chart: jellyfin
     helm:
       valuesObject:
         persistence:
@@ -28,6 +28,9 @@ spec:
           name: dri
     repoURL: https://jellyfin.github.io/jellyfin-helm
     targetRevision: 3.7.0
+  - path: applications-content/jellyfin/overlays/{{ .Values.variant }}
+    repoURL: https://github.com/perilousApricot/hlb
+    targetRevision: HEAD
   syncPolicy:
     syncOptions:
     - CreateNamespace=true

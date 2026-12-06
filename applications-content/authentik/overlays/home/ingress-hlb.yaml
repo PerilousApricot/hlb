@@ -1,0 +1,22 @@
+# authentik over tailscale, exposed from the hlb-proxy group.
+# Deliberately lives in ns hlb (proxy-group locality), not the app's ns.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: authentik-ingress
+  namespace: hlb
+spec:
+  ingressClassName: tailscale
+  rules:
+  - http:
+      paths:
+      - backend:
+          service:
+            name: authentik-server
+            port:
+              number: 443
+        path: /
+        pathType: Prefix
+  tls:
+  - hosts:
+    - authentik

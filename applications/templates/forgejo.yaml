@@ -8,10 +8,13 @@ spec:
     namespace: forgejo
     server: https://kubernetes.default.svc
   project: default
-  source:
-    path: .
+  sources:
+  - path: .
     repoURL: oci://code.forgejo.org/forgejo-helm/forgejo
     targetRevision: 17.3.3
+  - path: applications-content/forgejo/overlays/{{ .Values.variant }}
+    repoURL: https://github.com/perilousApricot/hlb
+    targetRevision: HEAD
   syncPolicy:
     syncOptions:
     - CreateNamespace=true

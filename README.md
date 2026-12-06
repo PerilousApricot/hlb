@@ -42,8 +42,9 @@ sealed secret).
 - cert-manager: live issuer is `digitalocean-issuer` (still untracked);
   the stale `cert-manager/` cloudflare experiment has been removed from
   this repo.
-- Hand-applied Ingresses (authentik ×3, forgejo, jellyfin) still not in
-  overlays — next git-ification target.
+- Hand-applied Ingresses (authentik ×3, forgejo, jellyfin) — git-ified
+  2026-12-06 into their apps' `overlays/home/`. `digitalocean-issuer`
+  remains the one dependency not yet in git.
 
 ## Ownership
 
