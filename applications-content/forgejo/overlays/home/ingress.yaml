@@ -15,9 +15,12 @@ spec:
       paths:
       - backend:
           service:
+            # forgejo-http exposes 3000/TCP only. A target port that is not
+            # on the Service (this said 80) makes haproxy-ingress silently
+            # skip the whole host rule -> default-backend 404 (2026-12-06).
             name: forgejo-http
             port:
-              number: 80
+              number: 3000
         path: /
         pathType: Prefix
   tls:
