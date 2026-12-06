@@ -1,0 +1,28 @@
+# Zalando Postgres operator's CR is named "postgresql" (acid.zalan.do/v1).
+# This cluster hosts authentik's live DB and a provisioned forgejo DB.
+# Replaces the deleted hand-applied acid-minimal-cluster (pre-migration copy).
+apiVersion: acid.zalan.do/v1
+kind: postgresql
+metadata:
+  name: acid-minimal-cluster2
+  namespace: postgres-operator
+spec:
+  databases:
+    authentik: authentik.db_user
+    forgejo: forgejo.db_user
+  numberOfInstances: 1
+  postgresql:
+    version: "17"
+  teamId: acid
+  users:
+    authentik.db_user:
+    - superuser
+    - createdb
+    forgejo.db_user:
+    - superuser
+    - createdb
+    zalando:
+    - superuser
+    - createdb
+  volume:
+    size: 1Gi

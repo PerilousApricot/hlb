@@ -8,14 +8,17 @@ spec:
     namespace: postgres-operator
     server: https://kubernetes.default.svc
   project: default
-  source:
-    chart: postgres-operator
+  sources:
+  - chart: postgres-operator
     helm:
       parameters:
       - name: configKubernetes.enable_cross_namespace_secret
         value: "true"
     repoURL: https://opensource.zalando.com/postgres-operator/charts/postgres-operator
     targetRevision: 2.0.3
+  - path: applications-content/zalando/overlays/{{ .Values.variant }}
+    repoURL: https://github.com/perilousApricot/hlb
+    targetRevision: HEAD
   syncPolicy:
     syncOptions:
     - CreateNamespace=true
