@@ -8,8 +8,8 @@ spec:
     namespace: authentik
     server: https://kubernetes.default.svc
   project: default
-  source:
-    chart: authentik
+  sources:
+  - chart: authentik
     helm:
       parameters:
       - name: server.ingress.enabled
@@ -23,7 +23,9 @@ spec:
             name: authentik
             password: file:///postgres-creds/password
             user: file:///postgres-creds/username
-          secret_key: 9XKe3ETccDxQz6aAMfVfSCCipk+UcMkiR8G7UYcb3XM=
+          # Same key as before, now from the sealed-secret in the second source
+          # (applications-content/authentik/overlays/<variant>/sealed-secret.yaml).
+          secret_key: file:///authentik-secrets/secret_key
         geoip:
           enabled: false
         global:
@@ -50,21 +52,36 @@ spec:
           - mountPath: /postgres-creds
             name: postgres-creds
             readOnly: true
-          volumes:
-          - name: postgres-creds
-            secret:
-              secretName: authentik.db-user.acid-minimal-cluster2.credentials.postgresql.acid.zalan.do
-        worker:
-          volumeMounts:
-          - mountPath: /postgres-creds
-            name: postgres-creds
+          - mountPath: /authentik-secrets
+            name: authentik-secrets
             readOnly: true
           volumes:
           - name: postgres-creds
             secret:
               secretName: authentik.db-user.acid-minimal-cluster2.credentials.postgresql.acid.zalan.do
+          - name: authentik-secrets
+            secret:
+              secretName: authentik-config
+        worker:
+          volumeMounts:
+          - mountPath: /postgres-creds
+            name: postgres-creds
+            readOnly: true
+          - mountPath: /authentik-secrets
+            name: authentik-secrets
+            readOnly: true
+          volumes:
+          - name: postgres-creds
+            secret:
+              secretName: authentik.db-user.acid-minimal-cluster2.credentials.postgresql.acid.zalan.do
+          - name: authentik-secrets
+            secret:
+              secretName: authentik-config
     repoURL: https://charts.goauthentik.io
     targetRevision: 2026.8.7
+  - path: applications-content/authentik/overlays/{{ .Values.variant }}
+    repoURL: https://github.com/perilousApricot/hlb
+    targetRevision: HEAD
   syncPolicy:
     syncOptions:
     - CreateNamespace=true
