@@ -1,0 +1,70 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: authentik
+  namespace: hlb
+spec:
+  destination:
+    namespace: authentik
+    server: https://kubernetes.default.svc
+  project: default
+  source:
+    chart: authentik
+    helm:
+      parameters:
+      - name: server.ingress.enabled
+        value: "true"
+      valuesObject:
+        authentik:
+          error_reporting:
+            enabled: false
+          postgresql:
+            host: acid-minimal-cluster2.postgres-operator
+            name: authentik
+            password: file:///postgres-creds/password
+            user: file:///postgres-creds/username
+          secret_key: 9XKe3ETccDxQz6aAMfVfSCCipk+UcMkiR8G7UYcb3XM=
+        geoip:
+          enabled: false
+        global:
+          env:
+          - name: AUTHENTIK_POSTGRESQL__SSLMODE
+            value: prefer
+          - name: AUTHENTIK_LISTEN__TRUSTED_PROXY_CIDRS
+            value: fd7a:115c:a1e0::/48
+        postgresql:
+          enabled: false
+        redis:
+          enabled: false
+        server:
+          ingress:
+            enabled: false
+            hosts:
+            - authentik.smelt-pride.ts.net
+            ingressClassName: tailscale
+            tls:
+            - hosts:
+              - authentik
+              secretName: authentik-tls
+          volumeMounts:
+          - mountPath: /postgres-creds
+            name: postgres-creds
+            readOnly: true
+          volumes:
+          - name: postgres-creds
+            secret:
+              secretName: authentik.db-user.acid-minimal-cluster2.credentials.postgresql.acid.zalan.do
+        worker:
+          volumeMounts:
+          - mountPath: /postgres-creds
+            name: postgres-creds
+            readOnly: true
+          volumes:
+          - name: postgres-creds
+            secret:
+              secretName: authentik.db-user.acid-minimal-cluster2.credentials.postgresql.acid.zalan.do
+    repoURL: https://charts.goauthentik.io
+    targetRevision: 2026.8.7
+  syncPolicy:
+    syncOptions:
+    - CreateNamespace=true

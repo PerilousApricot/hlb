@@ -1,0 +1,33 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: jellyfin
+  namespace: hlb
+spec:
+  destination:
+    namespace: jellyfin
+    server: https://kubernetes.default.svc
+  project: default
+  source:
+    chart: jellyfin
+    helm:
+      valuesObject:
+        persistence:
+          media:
+            enabled: true
+            hostPath: /mnt/storage/jellyfin-media
+            type: hostPath
+        securityContext:
+          privileged: true
+        volumeMounts:
+        - mountPath: /dev/dri
+          name: dri
+        volumes:
+        - hostPath:
+            path: /dev/dri
+          name: dri
+    repoURL: https://jellyfin.github.io/jellyfin-helm
+    targetRevision: 3.7.0
+  syncPolicy:
+    syncOptions:
+    - CreateNamespace=true

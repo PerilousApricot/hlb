@@ -1,0 +1,48 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: traefik-do
+  namespace: hlb
+spec:
+  destination:
+    namespace: traefik-do
+    server: https://kubernetes.default.svc
+  project: default
+  source:
+    chart: traefik
+    helm:
+      parameters:
+      - name: ingressClass.isDefaultClass
+        value: "false"
+      - name: ingressClass.name
+        value: traefik-do
+      - name: hostNetwork
+        value: "true"
+      valuesObject:
+        nodeSelector:
+          kubernetes.io/hostname: droplet
+        ports:
+          web:
+            port: 80
+          websecure:
+            http3:
+              enabled: true
+            port: 443
+        securityContext:
+          capabilities:
+            add:
+            - NET_BIND_SERVICE
+            drop:
+            - ALL
+          readOnlyRootFilesystem: true
+          runAsGroup: 0
+          runAsNonRoot: false
+          runAsUser: 0
+        service:
+          spec:
+            type: ClusterIP
+    repoURL: https://traefik.github.io/charts
+    targetRevision: 42.4.1
+  syncPolicy:
+    syncOptions:
+    - CreateNamespace=true

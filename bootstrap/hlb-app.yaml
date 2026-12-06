@@ -1,0 +1,20 @@
+# Root app-of-apps for mustard (variant=home). Applied once via bootstrap
+# (kubectl kustomize); it cannot live inside applications/ because it renders that chart.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: hlb
+  namespace: hlb
+spec:
+  destination:
+    namespace: hlb
+    server: https://kubernetes.default.svc
+  project: default
+  source:
+    helm:
+      parameters:
+      - name: variant
+        value: home
+    path: applications
+    repoURL: https://github.com/PerilousApricot/hlb.git
+    targetRevision: HEAD

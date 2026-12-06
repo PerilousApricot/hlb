@@ -1,0 +1,65 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: haproxy-ingress-do
+  namespace: hlb
+spec:
+  destination:
+    namespace: haproxy-ingress-do
+    server: https://kubernetes.default.svc
+  project: default
+  source:
+    chart: haproxy-ingress
+    helm:
+      valuesObject:
+        controller:
+          config:
+            bind-http: ":80,:::80"
+            bind-https: ":443,:::443"
+            bind-ip-addr-stats: "::"
+            config-proxy: "healthz\n  bind :::10253"
+            http-port: "80"
+            https-port: "443"
+            use-forwarded-proto: https
+          containerPorts:
+            http: 80
+            https: 443
+          dnsPolicy: ClusterFirstWithHostNet
+          extraArgs:
+            publish-address: 2604:a880:800:14:0:1:ec72:d000,104.236.197.131
+          hostNetwork: true
+          ingressClass: haproxy-do
+          ingressClassResource:
+            default: false
+            enabled: true
+          legacySecurityContext: false
+          nodeSelector:
+            kubernetes.io/hostname: droplet
+          podSecurityContext:
+            fsGroup: 99
+            runAsGroup: 99
+            runAsUser: 99
+          securityContext:
+            capabilities:
+              add:
+              - NET_BIND_SERVICE
+            runAsGroup: 99
+            runAsUser: 99
+          service:
+            enabled: true
+            httpPorts:
+            - port: 80
+              targetPort: http
+            httpsPorts:
+            - port: 443
+              targetPort: https
+            ipFamilies:
+            - IPv6
+            - IPv4
+            ipFamilyPolicy: PreferDualStack
+            type: ClusterIP
+    repoURL: https://haproxy-ingress.github.io/charts
+    targetRevision: 0.17.0-alpha.2
+  syncPolicy:
+    syncOptions:
+    - CreateNamespace=true
