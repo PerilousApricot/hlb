@@ -1,3 +1,5 @@
 resources:
   - ../../base
   - ingress.yaml
+  - sealed-secret-repo-hlb.yaml
+  - sealed-secret-repo-creds-org.yaml
