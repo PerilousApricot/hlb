@@ -9,9 +9,19 @@ spec:
     server: https://kubernetes.default.svc
   project: default
   source:
-    chart: haproxy-ingress
+    # Chart renamed haproxy-ingress -> n42-gateway at the 0.17.0 stable cut
+    # (old name frozen at 0.17.0-alpha.2). The bump carries the wildcard-TLS
+    # fix (n42-gateway#1596 / #1496): hosts matching a wildcard in
+    # spec.tls[].hosts[] now get frontend mappings — this is what kept
+    # forge.downdetectordetector.com 404-ing on alpha.2. Image moved
+    # quay.io/jcmoraisjr -> ghcr.io/n42-gateway (mirror: quay.io/n42-gateway).
+    # fullname/name overrides keep resource names AND Deployment selector
+    # labels byte-stable across the rename (selector is immutable).
+    chart: n42-gateway
     helm:
       valuesObject:
+        fullnameOverride: haproxy-ingress-do
+        nameOverride: haproxy-ingress
         controller:
           config:
             bind-http: ":80,:::80"
@@ -59,7 +69,7 @@ spec:
             ipFamilyPolicy: PreferDualStack
             type: ClusterIP
     repoURL: https://haproxy-ingress.github.io/charts
-    targetRevision: 0.17.0-alpha.2
+    targetRevision: 0.17.0
   syncPolicy:
     syncOptions:
     - CreateNamespace=true
