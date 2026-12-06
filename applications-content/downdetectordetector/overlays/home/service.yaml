@@ -1,0 +1,12 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: web
+  namespace: downdetectordetector
+spec:
+  selector:
+    app.kubernetes.io/name: downdetectordetector
+  ports:
+  - name: http
+    port: 80
+    targetPort: http

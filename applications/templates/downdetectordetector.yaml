@@ -1,0 +1,21 @@
+# "downdetectordetector.com" — independent status monitoring for downdetector.com.
+# Content-only Application (no upstream chart): starts as a static nginx
+# placeholder pinned to the droplet node, swapped in place for the Zig
+# poller/server image later (swap contract: see deployment.yaml header).
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: downdetectordetector
+  namespace: hlb
+spec:
+  destination:
+    namespace: downdetectordetector
+    server: https://kubernetes.default.svc
+  project: default
+  source:
+    path: applications-content/downdetectordetector/overlays/{{ .Values.variant }}
+    repoURL: https://github.com/perilousApricot/hlb
+    targetRevision: HEAD
+  syncPolicy:
+    syncOptions:
+    - CreateNamespace=true

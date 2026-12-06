@@ -1,0 +1,68 @@
+# Static placeholder for downdetectordetector.com until the Zig status
+# service exists. Image behavior verified 2026-12-06 (podman pull/run/inspect
+# of nginxinc/nginx-unprivileged:1.31.7-alpine): runs as uid 101 (nginx),
+# listens on 8080, docroot /usr/share/nginx/html, includes /etc/nginx/conf.d.
+#
+# SWAP CONTRACT for the Zig image (in-process ~5min ticker + HTTP server):
+#   - listen on TCP 8080 (the named port "http" below)
+#   - answer GET / (readiness + liveness probes hit it)
+#   - keep the nodeSelector: the haproxy-do ingress runs hostNetwork on this
+#     node; a backend scheduled elsewhere makes every request cross the
+#     mustard<->droplet WAN — the traffic this design exists to avoid
+#   - when swapping: replace image, drop the site volume/volumeMount and the
+#     placeholder-site ConfigMap; Service + Ingress need no changes
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web
+  namespace: downdetectordetector
+  labels:
+    app.kubernetes.io/name: downdetectordetector
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: downdetectordetector
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: downdetectordetector
+    spec:
+      nodeSelector:
+        kubernetes.io/hostname: droplet
+      containers:
+      - name: web
+        image: nginxinc/nginx-unprivileged:1.31.7-alpine
+        ports:
+        - name: http
+          containerPort: 8080
+        readinessProbe:
+          httpGet:
+            path: /
+            port: http
+          initialDelaySeconds: 5
+        livenessProbe:
+          httpGet:
+            path: /
+            port: http
+          initialDelaySeconds: 10
+        securityContext:
+          runAsNonRoot: true
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+        resources:
+          requests:
+            cpu: 10m
+            memory: 32Mi
+          limits:
+            memory: 64Mi
+        volumeMounts:
+        - name: site
+          mountPath: /usr/share/nginx/html
+          readOnly: true
+      volumes:
+      - name: site
+        configMap:
+          name: placeholder-site

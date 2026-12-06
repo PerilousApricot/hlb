@@ -1,0 +1,34 @@
+# Static placeholder page. Deliberately shows NO status data — the poller
+# does not exist yet; never fake an UP/DOWN state here.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: placeholder-site
+  namespace: downdetectordetector
+data:
+  index.html: |
+    <!doctype html>
+    <html lang="en">
+    <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>downdetectordetector.com</title>
+    <style>
+      body{font-family:system-ui,sans-serif;background:#111;color:#eee;
+           display:grid;place-items:center;min-height:100vh;margin:0}
+      main{max-width:34rem;padding:2rem;text-align:center}
+      code{color:#9ab8d8}
+      .dim{color:#888;font-size:.9rem}
+    </style>
+    </head>
+    <body>
+    <main>
+      <h1>downdetectordetector.com</h1>
+      <p>Independent status monitoring for <code>downdetector.com</code>.</p>
+      <p class="dim">Placeholder: the status poller (a small Zig service, in
+      development) is not deployed yet, so no live status is shown. This page
+      is replaced by the service when it lands.</p>
+      <p class="dim">Not affiliated with Downdetector.</p>
+    </main>
+    </body>
+    </html>
