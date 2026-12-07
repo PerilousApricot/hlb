@@ -6,6 +6,20 @@ metadata:
   name: placeholder-site
   namespace: downdetectordetector
 data:
+  # Both-family bind is MANDATORY here, not cosmetic: pods are IPv6-only
+  # (cluster IPv6-first) so kubelet probes AND hostNetwork haproxy dial
+  # [pod-v6-addr]:8080. The stock entrypoint skips adding `listen [::]`
+  # because the unprivileged image's default.conf "differs from the packaged
+  # version" -> v4-only bind -> probes refused -> liveness SIGQUIT loop.
+  default.conf: |
+    server {
+        listen 8080 default_server;
+        listen [::]:8080 default_server;
+        server_name _;
+        root /usr/share/nginx/html;
+        index index.html;
+        location / { try_files $uri $uri/ =404; }
+    }
   index.html: |
     <!doctype html>
     <html lang="en">
