@@ -29,3 +29,8 @@ spec:
   syncPolicy:
     syncOptions:
     - CreateNamespace=true
+    # Platform-forced: kyverno's clusterpolicies/mutatingpolicies/policies CRDs
+    # exceed the 256KiB last-applied-configuration annotation limit, so client-side
+    # apply fails on them ("Too long"). The live release was installed with
+    # server-side apply too — same lane. Proven in the first adoption sync.
+    - ServerSideApply=true
