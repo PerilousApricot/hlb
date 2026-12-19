@@ -1,0 +1,23 @@
+# SQLite db + recipe images + backups. No storageClassName: cluster default
+# (local-path on k3s — same convention as the zalando postgres volume in
+# applications-content/zalando, which also omits it). Node-bound like all
+# local-path PVs; the Deployment pins to mustard to match.
+#
+# 5Gi: household recipe library + images + backups (third-party light-load
+# sizing puts the app at ~3Gi incl. system baseline). local-path does not
+# enforce quotas; this is a scheduling hint.
+#
+# Teardown: deleting the Application does NOT delete this PVC — that is a
+# deliberate data-loss guard. Removing the data for real:
+#   kubectl delete pvc mealie-data -n mealie
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: mealie-data
+  namespace: mealie
+spec:
+  accessModes:
+  - ReadWriteOnce
+  resources:
+    requests:
+      storage: 5Gi

@@ -1,0 +1,22 @@
+# "mealie" — self-hosted recipe manager for the family (SQLite, tailnet-only).
+# Content-only Application (no upstream chart): Deployment + PVC + Service +
+# tailscale Ingress, kustomized under applications-content/mealie/overlays/.
+# Ship note: the root hlb app tracks the remote default branch at HEAD — this
+# app appears on mustard only after the branch is merged to main.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: mealie
+  namespace: hlb
+spec:
+  destination:
+    namespace: mealie
+    server: https://kubernetes.default.svc
+  project: default
+  source:
+    path: applications-content/mealie/overlays/{{ .Values.variant }}
+    repoURL: https://github.com/perilousApricot/hlb
+    targetRevision: HEAD
+  syncPolicy:
+    syncOptions:
+    - CreateNamespace=true

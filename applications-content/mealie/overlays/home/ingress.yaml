@@ -1,0 +1,36 @@
+# Tailnet-only exposure (family recipes stay off the public internet), same
+# shape as jellyfin-ingress: tailscale class + the git-tracked ProxyGroup
+# "ingress" (applications-content/argocd/base/proxy-group.yaml). The operator
+# serves the tls host as <host>.<tailnet>.ts.net and mints the ts.net cert
+# itself — no cert-manager, no public DNS. Verify the served name after the
+# first sync: it must equal BASE_URL in deployment.yaml.
+#
+# Public variant (only if ever wanted): ingressClassName haproxy-do +
+# cert-manager.io/cluster-issuer digitalocean-issuer + a real host under a
+# domain we control — see forgejo-ingress for that pattern, and switch
+# BASE_URL to match.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: mealie-ingress
+  namespace: mealie
+  annotations:
+    tailscale.com/proxy-group: ingress
+spec:
+  ingressClassName: tailscale
+  rules:
+  - http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: mealie
+            # Must match the Service port (80). A backend port that is not on
+            # the Service makes ingress controllers skip the whole rule
+            # silently (haproxy-do 404 ladder, 2026-12-06).
+            port:
+              number: 80
+  tls:
+  - hosts:
+    - mealie

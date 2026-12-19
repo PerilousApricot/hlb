@@ -1,0 +1,15 @@
+# ClusterIP only; ingest is the tailscale Ingress (ingress.yaml).
+# In-cluster endpoints: mealie.mealie.svc.cluster.local:80 (dual-stack:
+# Mealie binds one IPv6 socket, v4-mapped).
+apiVersion: v1
+kind: Service
+metadata:
+  name: mealie
+  namespace: mealie
+spec:
+  selector:
+    app.kubernetes.io/name: mealie
+  ports:
+  - name: http
+    port: 80
+    targetPort: http

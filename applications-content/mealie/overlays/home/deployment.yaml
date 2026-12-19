@@ -1,0 +1,115 @@
+# Mealie — household recipe manager, SQLite backend.
+#
+# Image facts, verified 2026-12-19 against the v3.33.0 tag (latest upstream
+# release, 2026-12-12; ghcr multi-arch amd64+arm64, index digest
+# sha256:43e341f29ce3929e90ba3492e6f72046793bb18833d81138b0b0149903882392):
+#   - listens on TCP 9000 (APP_PORT); the image's own HEALTHCHECK curls
+#     http://127.0.0.1:9000/api/app/about — public JSON, no auth
+#     (docker/healthcheck.sh). The kubelet probes below use that endpoint.
+#   - entrypoint /app/run.sh (docker/entry.sh): started as root it chowns /app
+#     to PUID:PGID and re-execs via gosu; started AS PUID it skips that path.
+#     We run the container as uid/gid 1000 with fsGroup 1000 and set PUID/PGID
+#     to match, so no root and no per-boot recursive chown.
+#   - everything stateful (SQLite db, recipe images, backups) lives under
+#     /app/data — the PVC below. Mealie docs recommend SQLite for 1-20 users
+#     and warn against network-attached storage; local-path is node-local, so
+#     that warning does not apply here. Escape hatch if we outgrow it:
+#     DB_ENGINE=postgres + POSTGRES_* (entry.sh supports the _FILE secret
+#     pattern); zalando acid-minimal-cluster2 already runs in this cluster.
+#
+# FIRST BOOT: Mealie seeds one admin with world-known credentials
+# (changeme@example.com / MyPassword — official installation checklist). Log
+# in and change both immediately after the first sync; exposure is tailnet-
+# only, which bounds the window. ALLOW_SIGNUP stays false — new family users
+# are invited from the admin UI, not self-serve.
+#
+# Sizing: upstream compose caps memory at 1000M; third-party light-load
+# sizing (household, SQLite) is ~1 vCPU / 1 GiB app. requests below are
+# scheduling honesty, the limit matches compose.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mealie
+  namespace: mealie
+  labels:
+    app.kubernetes.io/name: mealie
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate  # SQLite is single-writer and the PVC is RWO: never two pods at once
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: mealie
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: mealie
+    spec:
+      # local-path PVs are node-bound and the family data belongs on the home
+      # node; the PVC does not follow the pod to droplet if it is ever
+      # rescheduled (that is the point — data locality over availability).
+      nodeSelector:
+        kubernetes.io/hostname: mustard
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        fsGroupChangePolicy: OnRootMismatch
+      containers:
+      - name: mealie
+        image: ghcr.io/mealie-recipes/mealie:v3.33.0
+        ports:
+        - name: http
+          containerPort: 9000
+        env:
+        - name: ALLOW_SIGNUP
+          value: "false"
+        - name: PUID
+          value: "1000"
+        - name: PGID
+          value: "1000"
+        - name: TZ
+          value: America/Chicago
+        # Must equal the hostname the tailscale Ingress actually serves;
+        # used for notification links and any future OIDC callback.
+        - name: BASE_URL
+          value: https://mealie.smelt-pride.ts.net
+        # First boot runs Alembic migrations and seeds foods/units/labels
+        # before the listener opens: 5s x 60 = 5 min of patience.
+        startupProbe:
+          httpGet:
+            path: /api/app/about
+            port: http
+          periodSeconds: 5
+          failureThreshold: 60
+        readinessProbe:
+          httpGet:
+            path: /api/app/about
+            port: http
+          periodSeconds: 10
+          timeoutSeconds: 5
+        livenessProbe:
+          httpGet:
+            path: /api/app/about
+            port: http
+          periodSeconds: 30
+          timeoutSeconds: 5
+        resources:
+          requests:
+            cpu: 50m
+            memory: 512Mi
+          limits:
+            memory: 1Gi
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+        volumeMounts:
+        - name: data
+          mountPath: /app/data
+      volumes:
+      - name: data
+        persistentVolumeClaim:
+          claimName: mealie-data
