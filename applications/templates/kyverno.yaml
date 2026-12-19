@@ -1,0 +1,31 @@
+# kyverno: live helm release (chart 3.10.0, release name `kyverno`, ns `kyverno`,
+# installed in t_4beff5ae) is ADOPTED by this Application. Once this app owns it,
+# `helm uninstall kyverno -n kyverno` is NOT the uninstall path — delete the Argo CD
+# Application instead (the chart's pre-delete hook jobs map onto Argo CD PreDelete
+# hooks, so webhook cleanup still happens). `replicas=1` mirrors the live release's
+# user-supplied values verbatim; the chart consumes replicas under the per-controller
+# keys, so this is render-neutral (proven byte-identical vs live manifest, see git log).
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: kyverno
+  namespace: hlb
+spec:
+  destination:
+    namespace: kyverno
+    server: https://kubernetes.default.svc
+  project: default
+  sources:
+  - chart: kyverno
+    helm:
+      parameters:
+      - name: replicas
+        value: "1"
+    repoURL: https://kyverno.github.io/kyverno/
+    targetRevision: 3.10.0
+  - path: applications-content/kyverno/overlays/{{ .Values.variant }}
+    repoURL: https://github.com/perilousApricot/hlb
+    targetRevision: HEAD
+  syncPolicy:
+    syncOptions:
+    - CreateNamespace=true

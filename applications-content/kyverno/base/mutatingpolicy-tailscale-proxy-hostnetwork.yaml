@@ -1,0 +1,49 @@
+# Port of the t_e3a498d7 kyverno.io/v1 ClusterPolicy (rejected: Kyverno 1.20 dropped
+# legacy policy execution) to policies.kyverno.io MutatingPolicy.
+# Semantics preserved: pods labeled tailscale.com/managed=true get hostNetwork +
+# ClusterFirstWithHostNet. ADDED vs original: TS_USERSPACE=true flip — mustard and
+# droplet both run a host tailscaled, so a second TUN-mode tailscaled (tailscale0,
+# table 52) in the host netns would conflict; userspace mode has no netlink/route/
+# firewall footprint and still exits the host netns directly (MappingVariesByDestIP=false).
+apiVersion: policies.kyverno.io/v1beta1
+kind: MutatingPolicy
+metadata:
+  name: tailscale-proxy-hostnetwork
+spec:
+  failurePolicy: Ignore
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["pods"]
+    objectSelector:
+      matchLabels:
+        tailscale.com/managed: "true"
+  variables:
+    - name: isManagedProxy
+      expression: >-
+        object.spec.containers.exists(c, c.name == "tailscale") &&
+        object.spec.containers[0].env.exists(e, e.name == "TS_USERSPACE")
+  mutations:
+    - patchType: JSONPatch
+      jsonPatch:
+        expression: |-
+          [
+            JSONPatch{op: "add", path: "/spec/hostNetwork", value: dyn(true)},
+            JSONPatch{op: "add", path: "/spec/dnsPolicy", value: dyn("ClusterFirstWithHostNet")}
+          ]
+    - patchType: JSONPatch
+      jsonPatch:
+        expression: |-
+          variables.isManagedProxy ? [
+            JSONPatch{op: "add", path: "/spec/containers/0/env",
+              value: dyn(object.spec.containers[0].env.map(e,
+                e.name == "TS_USERSPACE"
+                  ? dyn({"name": dyn(e.name), "value": dyn("true")})
+                  : ("value" in e && size(e.value) > 0)
+                    ? dyn({"name": dyn(e.name), "value": dyn(e.value)})
+                    : ("valueFrom" in e)
+                      ? dyn({"name": dyn(e.name), "valueFrom": dyn(e.valueFrom)})
+                      : dyn({"name": dyn(e.name)})))}
+          ] : []
