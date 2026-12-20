@@ -16,6 +16,16 @@ metadata:
   namespace: mealie
   annotations:
     tailscale.com/proxy-group: ingress
+    # Cert-bootstrap workaround for TLS-only HA (ProxyGroup) Ingresses on a
+    # NEW tailnet hostname (tailscale#21247-adjacent deadlock, 2026-12-20):
+    # the operator only advertises svc:<name> once the ts.net cert exists in
+    # the cert Secret, but control only grants the cert domain once the
+    # service is advertised — each side waits on the other forever (silent
+    # waitForCertDomain loop; VIP resolves but nothing answers, HTTP 000).
+    # Enabling the HTTP endpoint (here: 301-redirect to HTTPS) opts the
+    # service into advertisement-before-cert, control then grants the cert
+    # domain, the replica-0 proxy issues the cert, and HTTPS takes over.
+    tailscale.com/http-redirect: "true"
 spec:
   ingressClassName: tailscale
   rules:
