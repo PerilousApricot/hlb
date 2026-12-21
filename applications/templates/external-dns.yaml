@@ -1,6 +1,7 @@
 # "external-dns" — keeps DigitalOcean DNS records for opt-in public Ingresses
 # in sync with haproxy-do's views of them. Content-only Application: RBAC +
-# Deployment + sealed DO token under applications-content/external-dns/.
+# Deployment (external-dns v0.24.0 + DO webhook sidecar, one pod) + sealed
+# DO token under applications-content/external-dns/.
 # ONLY Ingresses carrying the external-dns.kubernetes.io/hostname annotation
 # are managed (annotation-filter opt-in + TXT ownership registry), so the
 # hand-made records for apex/forge./authentik. are never candidates. Adopt a
