@@ -1,0 +1,68 @@
+# "echoserver" — throwaway demo backend for the Authelia forward-auth gate.
+# Proves the whole loop in public: after portal login, the JSON response shows
+# the identity headers Authelia injected (remote-user / remote-name /
+# remote-groups / remote-email) — i.e. exactly what a real app reads for SSO.
+#
+# Image facts, verified 2026-12-21 against mendhak/http-https-echo:44
+# (multi-arch amd64+arm64): runs as uid 1000 (image USER), listens TCP 8080
+# (HTTP_PORT default; 8443 TLS unused), echoes every request header in the
+# JSON body, answers 200 on / (probe target). Node's default listen binds the
+# dual-stack :: wildcard, so it survives mustard's IPv6-first pod networking
+# (the v4-only-bind trap that forced downdetectordetector's nginx into a
+# mounted default.conf — commit c7846e3). Verified on kind 2026-12-21: pod
+# answers 200 over its v6 pod IP as well as v4.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: echoserver
+  namespace: echoserver
+  labels:
+    app.kubernetes.io/name: echoserver
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: echoserver
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: echoserver
+    spec:
+      nodeSelector:
+        kubernetes.io/hostname: droplet  # keep gateway->backend on-node (see
+                                         # the authelia deployment note)
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+      containers:
+      - name: echoserver
+        image: docker.io/mendhak/http-https-echo:44
+        ports:
+        - name: http
+          containerPort: 8080
+        readinessProbe:
+          httpGet:
+            path: /
+            port: http
+          initialDelaySeconds: 2
+          periodSeconds: 10
+          timeoutSeconds: 5
+        livenessProbe:
+          httpGet:
+            path: /
+            port: http
+          initialDelaySeconds: 5
+          periodSeconds: 30
+          timeoutSeconds: 5
+        resources:
+          requests:
+            cpu: 10m
+            memory: 32Mi
+          limits:
+            memory: 64Mi
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL

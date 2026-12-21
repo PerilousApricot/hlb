@@ -1,0 +1,69 @@
+# The gated demo host (echo.downdetectordetector.com). Every request is
+# checked by Authelia BEFORE haproxy touches the backend: the auth-url
+# annotation invokes /api/authz/forward-auth — the ForwardAuth implementation
+# Authelia's official HAProxy integration guide targets (n42 bundles the same
+# auth-request.lua lineage Tim Wolla's plugin popularized).
+#
+# Wire-up facts (verified against n42-gateway 0.17.0 docs/source 2026-12-21,
+# then E2E'd on a kind playground with the identical chart):
+#   - proto http:// + the Service FQDN: the svc:// proto would require
+#     cross-namespace-services=allow on the SHARED haproxy-do controller
+#     (default deny) — not worth a global change for one demo. The ClusterIP
+#     FQDN is resolved at render time, and ClusterIPs are stable.
+#   - the lua copies ALL client headers (Cookie, Sec-Fetch-*, Accept) to the
+#     subrequest (auth-headers-request defaults to *) — that is what carries
+#     the session cookie AND drives Authelia's navigation detection (302 for
+#     browser navigations, 401+Location for XHR). On failure the auth service
+#     response passes through verbatim (auth-headers-fail defaults to *); on
+#     success Authelia's response headers (Remote-User & friends) are copied
+#     into the backend request (auth-headers-succeed defaults to *). No
+#     auth-signin: Authelia's own Location (with rd=) is what we want.
+#   - Authelia's ForwardAuth REQUIRES X-Forwarded-Method/Proto/Host/URI on the
+#     subrequest — Host/Path/Method have NO fallback (schema-invalid without
+#     them) and Scheme's fallback would be the subrequest's own http scheme.
+#     n42 does not set these natively, so request-set-headers injects them from
+#     haproxy-native samples (only %[namespace]/%[service] are templated by
+#     n42; everything else passes through to the generated set-header lines —
+#     verified in the rendered haproxy.cfg: the four set-header lines precede
+#     the lua.auth-intercept line in the same backend section). Proto is
+#     hardcoded https: TLS terminates here and :80 302-redirects to :443.
+#     Trailing "?" when no query string is present is cosmetic (rd round-trips
+#     it harmlessly; access rules here are domain-scoped).
+#   - Full loop E2E-verified on kind 2026-12-21 with the identical chart
+#     (n42-gateway 0.17.0): 302-to-portal for navigations / 401+Location for
+#     XHR, firstfactor login, session cookie HttpOnly+Secure on
+#     .downdetectordetector.com, Remote-User/Name/Groups/Email reaching the
+#     backend, wrong-password 401 + regulation counter, dual-stack binds.
+#   - TLS: ingress-shim + digitalocean-issuer mints per-host Certificate
+#     "echo-tls" (namespace-local; wildcardtls lives in the forgejo ns).
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: echoserver-ingress
+  namespace: echoserver
+  annotations:
+    cert-manager.io/cluster-issuer: digitalocean-issuer
+    haproxy-ingress.github.io/auth-url: "http://authelia.authelia.svc.cluster.local:9091/api/authz/forward-auth"
+    haproxy-ingress.github.io/request-set-headers: |
+      X-Forwarded-Method:%[method]
+      X-Forwarded-Proto:https
+      X-Forwarded-Host:%[req.hdr(Host)]
+      X-Forwarded-URI:%[path]?%[query]
+spec:
+  ingressClassName: haproxy-do
+  rules:
+  - host: echo.downdetectordetector.com
+    http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: echoserver
+            port:
+              # must equal the Service port (silent-skip 404 ladder)
+              number: 80
+  tls:
+  - hosts:
+    - echo.downdetectordetector.com
+    secretName: echo-tls

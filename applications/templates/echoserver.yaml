@@ -1,0 +1,24 @@
+# "echoserver" — throwaway demo backend proving the Authelia forward-auth
+# gate end to end (public echo.downdetectordetector.com). Content-only
+# Application: Deployment + Service + gated Ingress, kustomized under
+# applications-content/echoserver/. Delete this app (and its DNS records)
+# without touching the authelia app — that is the intended lifecycle.
+# Ship note: appears on mustard only after merge to main (root app tracks
+# the remote default branch at HEAD).
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: echoserver
+  namespace: hlb
+spec:
+  destination:
+    namespace: echoserver
+    server: https://kubernetes.default.svc
+  project: default
+  source:
+    path: applications-content/echoserver/overlays/{{ .Values.variant }}
+    repoURL: https://github.com/perilousApricot/hlb
+    targetRevision: HEAD
+  syncPolicy:
+    syncOptions:
+    - CreateNamespace=true
