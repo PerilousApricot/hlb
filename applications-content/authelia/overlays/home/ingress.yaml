@@ -1,0 +1,49 @@
+# Public portal host (foobaz.downdetectordetector.com) — the ONE page meant
+# to be world-reachable: the Authelia login portal. No auth annotations here
+# (gating the login page would be a redirect loop); the gate lives on the
+# echoserver Ingress, which forwards failures here with an rd= parameter.
+#
+# TLS: ingress-shim + digitalocean-issuer (DNS-01 against the DO-hosted zone)
+# mints Certificate "foobaz-tls" for the exact host — same pattern as
+# downdetectordetector-ingress. The pre-existing wildcardtls secret is NOT
+# referenced: Ingress TLS secrets are namespace-local and this is a fresh
+# namespace (a per-host cert also sidesteps the n42 wildcard-host render bug
+# family entirely).
+#
+# request-set-headers: Authelia's own docs list X-Forwarded-Proto/Host/URI +
+# X-Forwarded-For as required for correct scheme/host/path detection behind a
+# proxy; n42 does not set them natively, so we inject them from haproxy-native
+# samples (values pass through to the generated http-request set-header lines
+# unresolved by n42 — only %[namespace]/%[service] are templated by n42;
+# verified in the rendered haproxy.cfg on kind, 2026-12-21).
+# Proto is hardcoded https: TLS terminates here and :80 302-redirects to :443.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: authelia-ingress
+  namespace: authelia
+  annotations:
+    cert-manager.io/cluster-issuer: digitalocean-issuer
+    haproxy-ingress.github.io/request-set-headers: |
+      X-Forwarded-Method:%[method]
+      X-Forwarded-Proto:https
+      X-Forwarded-Host:%[req.hdr(Host)]
+      X-Forwarded-URI:%[path]?%[query]
+spec:
+  ingressClassName: haproxy-do
+  rules:
+  - host: foobaz.downdetectordetector.com
+    http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: authelia
+            port:
+              # must equal the Service port (silent-skip 404 ladder)
+              number: 9091
+  tls:
+  - hosts:
+    - foobaz.downdetectordetector.com
+    secretName: foobaz-tls

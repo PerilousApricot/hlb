@@ -1,0 +1,24 @@
+# "authelia" — SSO / forward-auth gateway (the settled homelab SSO pick:
+# single Go binary, config-as-YAML, ~30 MB idle class). Content-only
+# Application: Deployment + Service + portal Ingress (foobaz.*) + the sealed
+# configuration/users Secret, kustomized under applications-content/authelia/.
+# The gate half of the demo lives in the echoserver app (auth-url annotation).
+# Ship note: the root hlb app tracks the remote default branch at HEAD — this
+# app appears on mustard only after the branch is merged to main.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: authelia
+  namespace: hlb
+spec:
+  destination:
+    namespace: authelia
+    server: https://kubernetes.default.svc
+  project: default
+  source:
+    path: applications-content/authelia/overlays/{{ .Values.variant }}
+    repoURL: https://github.com/perilousApricot/hlb
+    targetRevision: HEAD
+  syncPolicy:
+    syncOptions:
+    - CreateNamespace=true

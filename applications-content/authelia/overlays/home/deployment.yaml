@@ -1,0 +1,127 @@
+# Authelia 4.39.28 — forward-auth SSO gate for the public demo and (as the
+# settled homelab SSO decision goes) future apps.
+#
+# Image facts, verified 2026-12-21 against authelia/authelia:4.39.28 (latest
+# stable, published 2026-09-17; multi-arch amd64+arm64+armv7):
+#   - listens on TCP 9091 (server.address in the sealed configuration.yml);
+#     X_AUTHELIA_CONFIG defaults to /config/configuration.yml (image ENV).
+#   - entrypoint drops root via PUID/PGID (su-exec) when started AS root, and
+#     execs authelia directly when started as non-root — we run non-root
+#     (10000:10000), so no chown/su-exec path is taken and /config stays a
+#     read-only mount.
+#   - health endpoint: GET /api/health (what /app/healthcheck.sh probes);
+#     the portal at / also answers 200 unauthenticated (it IS the login page).
+#   - state = SQLite (storage.local) + notification file, both on the /data
+#     emptyDir — demo-grade: sessions die with the pod. Graduation path:
+#     local-path PVC pinned to mustard (sessions are not public-facing data)
+#     and drop strategy: Recreate.
+#
+# Topology: the echoserver Ingress carries an auth-url annotation pointing at
+# /api/authz/forward-auth on this Service; n42's auth-request.lua checks every
+# echo.* request here first and Authelia's response passes through verbatim
+# (200 -> backend + Remote-User* headers; 302/401+Location -> browser goes to
+# the portal). The portal itself is served ungated at foobaz.* — that login
+# page is the public attack surface; the apps behind the gate are not.
+#
+# SECRETS: configuration.yml (session secret, storage key, reset-password JWT
+# secret) + users_database.yml (argon2id hash) ship as ONE SealedSecret
+# (authelia-config), sealed strict-scope to ns=authelia with the mustard
+# sealed-secrets controller cert — no plaintext in git, ever. Rotate/re-seal:
+#   KUBECONFIG=/dev/null kubectl create secret generic authelia-config \
+#     --namespace authelia --from-file=configuration.yml=... \
+#     --from-file=users_database.yml=... --dry-run=client -o yaml \
+#   | kubeseal --cert <mustard sealed-secrets cert> --namespace authelia \
+#       --scope strict --format yaml
+#
+# Node pinning: droplet keeps the gateway->authelia hop and the portal on-node
+# (haproxy-do runs hostNetwork there); an auth subrequest for EVERY gated
+# request would otherwise cross the mustard<->droplet WAN (same reasoning as
+# downdetectordetector's web pod).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: authelia
+  namespace: authelia
+  labels:
+    app.kubernetes.io/name: authelia
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate  # single-writer SQLite: never two pods at once
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: authelia
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: authelia
+    spec:
+      # MANDATORY, verified the hard way on kind 2026-12-21 (CrashLoopBackOff):
+      # k8s injects legacy service env vars (AUTHELIA_SERVICE_HOST,
+      # AUTHELIA_PORT_9091_TCP*) into every pod; Authelia's config loader maps
+      # them to the DEPRECATED server.host/port keys, which then collide with
+      # server.address and fatal-error at startup ("the deprecated keys and
+      # the new key can't both be configured"). No service links = no env vars
+      # = clean config load.
+      enableServiceLinks: false
+      nodeSelector:
+        kubernetes.io/hostname: droplet
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10000
+        runAsGroup: 10000
+        fsGroup: 10000
+        fsGroupChangePolicy: OnRootMismatch
+      containers:
+      - name: authelia
+        image: docker.io/authelia/authelia:4.39.28
+        ports:
+        - name: http
+          containerPort: 9091
+        startupProbe:
+          httpGet:
+            path: /api/health
+            port: http
+          periodSeconds: 5
+          failureThreshold: 24
+        readinessProbe:
+          httpGet:
+            path: /api/health
+            port: http
+          periodSeconds: 10
+          timeoutSeconds: 5
+        livenessProbe:
+          httpGet:
+            path: /api/health
+            port: http
+          periodSeconds: 30
+          timeoutSeconds: 5
+        resources:
+          requests:
+            cpu: 50m
+            memory: 128Mi
+          limits:
+            # Measured on kind 2026-12-21 (4.39.28, after a full login
+            # round-trip): steady RSS ~185 MB — Go retains the argon2id
+            # arena (m=65536 KiB per hash); the "~1 GB per login" folklore
+            # did NOT reproduce. 512 Mi keeps ~2.7x headroom for concurrent
+            # hashing.
+            memory: 512Mi
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+        volumeMounts:
+        - name: config
+          mountPath: /config
+          readOnly: true
+        - name: data
+          mountPath: /data
+      volumes:
+      - name: config
+        secret:
+          secretName: authelia-config
+          defaultMode: 0440
+      - name: data
+        emptyDir: {}
