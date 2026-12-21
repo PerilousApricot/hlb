@@ -1,0 +1,3 @@
+resources:
+  - sealed-secret.yaml
+  - proxy-group.yaml

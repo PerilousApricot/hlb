@@ -1,0 +1,12 @@
+apiVersion: v1
+items:
+- apiVersion: tailscale.com/v1alpha1
+  kind: ProxyGroup
+  metadata:
+    finalizers:
+    - tailscale.com/finalizer
+    name: ingress
+    namespace: hlb
+  spec:
+    replicas: 1
+    type: ingress
