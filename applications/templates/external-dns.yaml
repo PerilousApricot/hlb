@@ -1,0 +1,27 @@
+# "external-dns" — keeps DigitalOcean DNS records for opt-in public Ingresses
+# in sync with haproxy-do's views of them. Content-only Application: RBAC +
+# Deployment + sealed DO token under applications-content/external-dns/.
+# ONLY Ingresses carrying the external-dns.kubernetes.io/hostname annotation
+# are managed (annotation-filter opt-in + TXT ownership registry), so the
+# hand-made records for apex/forge./authentik. are never candidates. Adopt a
+# host by adding that annotation to its Ingress; delete the annotation to
+# hand DNS back (policy=sync then removes only what this instance created).
+# Ship note: appears on mustard only after merge to main (root app tracks
+# the remote default branch at HEAD).
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: external-dns
+  namespace: hlb
+spec:
+  destination:
+    namespace: external-dns
+    server: https://kubernetes.default.svc
+  project: default
+  source:
+    path: applications-content/external-dns/overlays/{{ .Values.variant }}
+    repoURL: https://github.com/perilousApricot/hlb
+    targetRevision: HEAD
+  syncPolicy:
+    syncOptions:
+    - CreateNamespace=true

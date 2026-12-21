@@ -24,6 +24,10 @@ metadata:
   namespace: authelia
   annotations:
     cert-manager.io/cluster-issuer: digitalocean-issuer
+    # Opt-in to external-dns DNS management. Presence of this key is the
+    # --annotation-filter match; value = the record name. Without it this
+    # Ingress is invisible to external-dns (manual DNS records stay untouched).
+    external-dns.kubernetes.io/hostname: foobaz.downdetectordetector.com
     haproxy-ingress.github.io/request-set-headers: |
       X-Forwarded-Method:%[method]
       X-Forwarded-Proto:https

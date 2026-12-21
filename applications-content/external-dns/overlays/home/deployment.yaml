@@ -1,0 +1,106 @@
+# "external-dns" — DigitalOcean DNS sync for opt-in public Ingresses.
+# Pinned v0.24.0 (released 2026-10-23; official registry.k8s.io image,
+# multi-arch amd64+arm64, no `latest` tag upstream).
+#
+# Coexistence design — the zone already carries hand-made records (apex,
+# forge., authentik., the status site):
+#   - --annotation-filter: label-selector semantics; bare key = "has this
+#     annotation" → ONLY Ingresses with external-dns.kubernetes.io/hostname
+#     are eligible. Everything else (all current manual-record ingresses) is
+#     invisible to this instance and can never become a candidate.
+#   - --registry=txt + --txt-owner-id=mustard: records this instance creates
+#     get an ownership TXT; records without a matching TXT are never modified
+#     (external-dns FAQ: ownership registry). Owner-id must be UNIQUE per
+#     cluster and stable for its lifetime — changing it orphans existing
+#     records; never share it with another cluster pointed at the same zone.
+#   - --policy=sync: when an annotated Ingress goes away, the records this
+#     instance created for it are deleted (clean lifecycle for demo hosts
+#     like echo./foobaz.). Blast radius is bounded by the two filters above.
+#   - v0.24 annotation prefix is external-dns.kubernetes.io/ — NOT the legacy
+#     external-dns.alpha.kubernetes.io/ (legacy prefix now requires
+#     --enable-legacy-annotation-prefix, deliberately off; tutorials written
+#     against the old prefix will silently do nothing here).
+#
+# DO token: env DO_TOKEN from the sealed secret digitalocean-dns /
+# access-token (same secret name+key convention as cert-manager's, different
+# namespace; sealed strict → decrypts only in ns external-dns on mustard).
+# Classic DO PAT with Read+Write (the scope class cert-manager's DNS-01
+# solver already uses).
+#
+# Probes: v0.24.0 serves /healthz on the metrics port (default :7979) —
+# confirmed in kind startup logs ("serving 'healthz' on ':7979/healthz'").
+# Single replica + Recreate strategy: never two instances reconciling at once.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: external-dns
+  namespace: external-dns
+  labels:
+    app.kubernetes.io/name: external-dns
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: external-dns
+  strategy:
+    type: Recreate  # never allow two instances reconciling the zone at once
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: external-dns
+    spec:
+      serviceAccountName: external-dns
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+      - name: external-dns
+        image: registry.k8s.io/external-dns/external-dns:v0.24.0
+        imagePullPolicy: IfNotPresent
+        args:
+        - --source=ingress
+        - --provider=digitalocean
+        - --domain-filter=downdetectordetector.com
+        - --ingress-class=haproxy-do
+        - --annotation-filter=external-dns.kubernetes.io/hostname
+        - --policy=sync
+        - --registry=txt
+        - --txt-owner-id=mustard
+        - --interval=1m
+        # DNS-sync visibility as k8s Events on the source Ingress
+        # (kubectl describe ingress <name>); needs events create/patch in
+        # the ClusterRole. Zero provider-side effect.
+        - --events-emit=RecordReady
+        - --events-emit=RecordDeleted
+        env:
+        - name: DO_TOKEN
+          valueFrom:
+            secretKeyRef:
+              name: digitalocean-dns
+              key: access-token
+        livenessProbe:
+          httpGet:
+            path: /healthz
+            port: 7979
+          initialDelaySeconds: 10
+          periodSeconds: 30
+        readinessProbe:
+          httpGet:
+            path: /healthz
+            port: 7979
+          periodSeconds: 10
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+            - ALL
+        resources:
+          requests:
+            cpu: 50m
+            memory: 64Mi
+          limits:
+            memory: 256Mi
