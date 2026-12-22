@@ -12,6 +12,11 @@ patches:
     target:
       kind: ConfigMap
       name: argocd-cm
+  # health gate for kyverno GeneratingPolicies (see file header: kyverno#18351)
+  - path: health-generatingpolicy.yaml
+    target:
+      kind: ConfigMap
+      name: argocd-cm
   - patch: |-
       - op: replace
         path: /subjects/0/namespace
