@@ -1,0 +1,30 @@
+# Shared wildcard Certificate for the downdetectordetector.com zone (t_9666ffcb).
+# ONE Certificate per non-tailnet zone: every public Ingress converges onto the
+# secret this mints (replicated into consumer namespaces by the
+# wildcard-tls-sync policy), so ACME orders / CT-log entries for this zone only
+# ever contain the wildcard pair — never individual hosts.
+# dnsNames includes the apex because *.ZONE does not cover ZONE itself
+# (see the old comment in downdetectordetector/overlays/home/ingress.yaml —
+# the dedicated apex cert need is superseded: the canonical pair covers both).
+# DNS-01 rides the existing digitalocean-issuer solver lane (proven: every cert
+# on this cluster, wildcard included, issues through it).
+# Timers: duration 90d (LE max), renew at 30d-before-expiry — explicit so the
+# renewal schedule is deterministic and auditable from the manifest alone.
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: wildcard-downdetectordetector-com
+  namespace: cert-manager
+  labels:
+    hlb/wildcard-cert: "zone"
+spec:
+  secretName: wildcard-downdetectordetector-com
+  dnsNames:
+    - "*.downdetectordetector.com"
+    - downdetectordetector.com
+  issuerRef:
+    name: digitalocean-issuer
+    kind: ClusterIssuer
+  duration: 2160h   # 90d
+  renewBefore: 720h # 30d
+  revisionHistoryLimit: 3

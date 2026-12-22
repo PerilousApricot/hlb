@@ -1,17 +1,16 @@
 # Public apex exposure via haproxy-do (hostNetwork ingress on the droplet).
-# TLS: the ingress-shim sees the cluster-issuer annotation + this tls block
-# and creates Certificate "downdetectordetector-tls" with SAN
-# downdetectordetector.com, issued DNS-01 by digitalocean-issuer (the live
-# issuer; DO DNS). The existing *.downdetectordetector.com wildcard does NOT
-# cover the bare apex — hence the dedicated cert. Apex A/AAAA already point
-# at the droplet (verified 2026-12-06), so no DNS changes are needed.
+# TLS converged (t_9666ffcb) onto the zone wildcard secret
+# wildcard-downdetectordetector-com (replicated into this ns by the kyverno
+# wildcard-tls-sync policy). The old comment noting "the wildcard cert does
+# NOT cover the bare apex" is superseded: the canonical Certificate requests
+# ["*.downdetectordetector.com", "downdetectordetector.com"] precisely so the
+# apex rides the same single order. Apex A/AAAA already point at the droplet
+# (verified 2026-12-06), so no DNS changes are needed.
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
   name: downdetectordetector-ingress
   namespace: downdetectordetector
-  annotations:
-    cert-manager.io/cluster-issuer: digitalocean-issuer
 spec:
   ingressClassName: haproxy-do
   rules:
@@ -28,4 +27,4 @@ spec:
   tls:
   - hosts:
     - downdetectordetector.com
-    secretName: downdetectordetector-tls
+    secretName: wildcard-downdetectordetector-com

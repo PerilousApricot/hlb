@@ -1,0 +1,66 @@
+# wildcard-cert-rewrite (t_9666ffcb) — CT-log name hiding for non-tailnet zones.
+#
+# Rewrites spec.dnsNames (and spec.commonName when set) of cert-manager
+# Certificates in OPT-IN namespaces so a public CA / CT log only ever sees the
+# zone wildcard pair, never individual hosts. Matches CREATE *and* UPDATE:
+# ingress-shim re-asserts single host names from spec.tls[].hosts on every
+# Ingress resync, so CREATE-only would leak the first time shim touches the
+# object again.
+#
+# Scope controls (blast radius, all provable):
+#   * namespace label hlb/wildcard-cert=enabled — opt-in allowlist, default-deny
+#   * per-zone gate below; any zone not listed is untouched by construction
+#   * tailscale-owned names can never match: *.ts.net / ts.net are not in the
+#     zone list, and the tailscale-operator mints no cert-manager Certificates
+#     (verified 2026-12-22: zero Certificate resources behind class=tailscale)
+#   * cert-manager status writes are not intercepted: kyverno translates
+#     resourceRules to a native webhook rule with subresources unset (= main
+#     resource only); a request.subResource CEL guard is NOT available
+#     ("no such key: subResource" — proven on kind, kyverno v1.20) and was
+#     removed after verifying status PATCHes bypass the webhook.
+#
+# failurePolicy=Fail: CT exposure is permanent and unrecoverable, whereas
+# blocked cert issuance self-heals on retry (cert-manager re-drives orders;
+# existing secrets keep serving). The tailscale-proxy policy uses Ignore
+# because that mutation is an optimization — this one is the guarantee.
+#
+# One policy per zone. Adding a zone = copy this file, adjust name, gate
+# expression, and replacement pair.
+apiVersion: policies.kyverno.io/v1
+kind: MutatingPolicy
+metadata:
+  name: wildcard-cert-rewrite-downdetectordetector-com
+  labels:
+    app.kubernetes.io/part-of: hlb-certs
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["cert-manager.io"]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["certificates"]
+    namespaceSelector:
+      matchLabels:
+        hlb/wildcard-cert: enabled
+  matchConditions:
+    - name: has-in-scope-name
+      expression: >-
+        (has(object.spec.dnsNames) && object.spec.dnsNames.exists(n,
+          n == 'downdetectordetector.com' || n.endsWith('.downdetectordetector.com')))
+        || (has(object.spec.commonName) && (object.spec.commonName == 'downdetectordetector.com'
+          || object.spec.commonName.endsWith('.downdetectordetector.com')))
+  mutations:
+    - patchType: JSONPatch
+      jsonPatch:
+        expression: >-
+          ( has(object.spec.dnsNames)
+            && object.spec.dnsNames.exists(n, n == 'downdetectordetector.com' || n.endsWith('.downdetectordetector.com'))
+            ? [JSONPatch{op: "replace", path: "/spec/dnsNames",
+                value: dyn(["*.downdetectordetector.com", "downdetectordetector.com"])}]
+            : [] )
+          + ( has(object.spec.commonName)
+            && (object.spec.commonName == 'downdetectordetector.com' || object.spec.commonName.endsWith('.downdetectordetector.com'))
+            ? [JSONPatch{op: "replace", path: "/spec/commonName",
+                value: "*.downdetectordetector.com"}]
+            : [] )

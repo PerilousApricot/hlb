@@ -1,12 +1,12 @@
-# Public forgejo via haproxy-do; wildcard cert `wildcardtls` issued by
-# digitalocean-issuer (still untracked — see README cruft register).
+# Public forgejo via haproxy-do. TLS converged (t_9666ffcb) onto the zone
+# wildcard secret wildcard-downdetectordetector-com (replicated into this ns by
+# the kyverno wildcard-tls-sync policy) — retires the shim-owned `wildcardtls`
+# Certificate so the zone's issuance is a single canonical wildcard.
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
   name: forgejo-ingress
   namespace: forgejo
-  annotations:
-    cert-manager.io/cluster-issuer: digitalocean-issuer
 spec:
   ingressClassName: haproxy-do
   rules:
@@ -25,5 +25,5 @@ spec:
         pathType: Prefix
   tls:
   - hosts:
-    - "*.downdetectordetector.com"
-    secretName: wildcardtls
+    - forge.downdetectordetector.com
+    secretName: wildcard-downdetectordetector-com

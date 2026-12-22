@@ -1,0 +1,135 @@
+# RBAC for the wildcard-tls-sync GeneratingPolicy (t_9666ffcb).
+#
+# resource.Get()/generator.Apply() execute as the kyverno-background-controller
+# ServiceAccount; chart 3.10.0 grants it no Secret access (verified with
+# `auth can-i` on kind, 2026-12-22: get/create secrets -> "no"). Two tight
+# grants close exactly the lane the policy needs:
+#
+#  1. READ the canonical source Secret: ClusterRole pinned by resourceNames to
+#     wildcard-downdetectordetector-com, verb get (no list — resourceNames does
+#     NOT constrain LIST server-side, so list/watch are deliberately absent).
+#  2. WRITE the downstream copies: per-namespace RoleBinding of a writer
+#     ClusterRole, one binding per opted-in namespace. `create` cannot be
+#     resourceNames-scoped server-side, so the writer ClusterRole is only ever
+#     bound NAMESPACED — never cluster-wide (audit: every binding of
+#     hlb-wildcard-cert-writer must be a RoleBinding).
+#
+# Adding a consumer namespace = label it AND add its RoleBinding here (the
+# git PR template for a new public app includes both).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: hlb-wildcard-cert-reader
+  labels:
+    app.kubernetes.io/part-of: hlb-certs
+rules:
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["get"]
+    resourceNames: ["wildcard-downdetectordetector-com"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: hlb-wildcard-cert-reader
+  labels:
+    app.kubernetes.io/part-of: hlb-certs
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: hlb-wildcard-cert-reader
+subjects:
+  - kind: ServiceAccount
+    name: kyverno-background-controller
+    namespace: kyverno
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: hlb-wildcard-cert-writer
+  labels:
+    app.kubernetes.io/part-of: hlb-certs
+rules:
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["get", "create", "update", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: hlb-wildcard-cert-writer
+  namespace: authelia
+  labels:
+    app.kubernetes.io/part-of: hlb-certs
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: hlb-wildcard-cert-writer
+subjects:
+  - kind: ServiceAccount
+    name: kyverno-background-controller
+    namespace: kyverno
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: hlb-wildcard-cert-writer
+  namespace: authentik
+  labels:
+    app.kubernetes.io/part-of: hlb-certs
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: hlb-wildcard-cert-writer
+subjects:
+  - kind: ServiceAccount
+    name: kyverno-background-controller
+    namespace: kyverno
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: hlb-wildcard-cert-writer
+  namespace: downdetectordetector
+  labels:
+    app.kubernetes.io/part-of: hlb-certs
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: hlb-wildcard-cert-writer
+subjects:
+  - kind: ServiceAccount
+    name: kyverno-background-controller
+    namespace: kyverno
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: hlb-wildcard-cert-writer
+  namespace: echoserver
+  labels:
+    app.kubernetes.io/part-of: hlb-certs
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: hlb-wildcard-cert-writer
+subjects:
+  - kind: ServiceAccount
+    name: kyverno-background-controller
+    namespace: kyverno
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: hlb-wildcard-cert-writer
+  namespace: forgejo
+  labels:
+    app.kubernetes.io/part-of: hlb-certs
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: hlb-wildcard-cert-writer
+subjects:
+  - kind: ServiceAccount
+    name: kyverno-background-controller
+    namespace: kyverno
