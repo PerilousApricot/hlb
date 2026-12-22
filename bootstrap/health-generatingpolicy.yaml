@@ -1,0 +1,55 @@
+# t_9666ffcb — Argo CD health assessment for kyverno GeneratingPolicy.
+#
+# WHY: kyverno's policy-status checker hardcodes a background/reports RBAC
+# check for GeneratingPolicy (pkg/controllers/policystatus; upstream
+# kyverno/kyverno#18351, filed Oct 2026, still open against v1.20.0).
+# A GeneratingPolicy whose trigger kind is `secrets` therefore reports
+# status.conditionStatus.ready=false with
+#   "Policy is not ready for reporting, missing permissions: get/list/watch
+#    /v1, Resource=secrets"
+# unless the REPORTS controller gets cluster-wide get+list+watch on every
+# Secret in the cluster — RBAC the generate lane does not need and the hlb
+# wildcard-cert lane deliberately refuses to grant (list/watch cannot be
+# pinned by resourceNames, so satisfying the checker == cluster-wide secret
+# read). The lane was proven working with tight RBAC on 2026-12-22:
+# join-clone on namespace label AND renew fan-out on canonical-secret
+# UPDATE both propagated within seconds (evidence in kanban t_9666ffcb).
+#
+# This customization makes Argo CD judge GeneratingPolicy by the condition
+# that actually reflects enforcement readiness (WebhookConfigured) instead
+# of the ready flag contaminated by the upstream reporting gate.
+#
+# Blast radius: health assessment only, no policy behavior; currently the
+# only GeneratingPolicies on this cluster are wildcard-tls-sync-join/renew.
+# When kyverno lands the upstream fix (skip the reports check for gpol),
+# delete this patch and kustomization reference.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: argocd-cm
+data:
+  resource.customizations.health.policies.kyverno.io_GeneratingPolicy: |
+    local hs = {}
+    if obj.status ~= nil and obj.status.conditionStatus ~= nil then
+      local conds = obj.status.conditionStatus.conditions or {}
+      for i = 1, #conds do
+        local c = conds[i]
+        if c.type == "WebhookConfigured" then
+          if c.status == "True" then
+            hs.status = "Healthy"
+            hs.message = "GeneratingPolicy webhook configured (ready-flag reporting gate ignored: kyverno#18351 — reports-controller read RBAC on trigger kind not required by the generate lane)"
+            return hs
+          elseif c.status == "False" then
+            hs.status = "Degraded"
+            hs.message = c.message or "GeneratingPolicy webhook not configured"
+            return hs
+          end
+        end
+      end
+      hs.status = "Progressing"
+      hs.message = "GeneratingPolicy WebhookConfigured condition not settled"
+      return hs
+    end
+    hs.status = "Progressing"
+    hs.message = "GeneratingPolicy status not observed yet"
+    return hs
