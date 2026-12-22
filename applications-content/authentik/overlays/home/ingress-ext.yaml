@@ -1,13 +1,13 @@
-# Public exposure via haproxy-do + cert-manager (digitalocean-issuer DNS-01
-# wildcard cert `myingress-cert`). NOTE: depends on ClusterIssuer
-# digitalocean-issuer, which is still untracked (README cruft register).
+# Public exposure via haproxy-do. TLS converged (t_9666ffcb) onto the zone
+# wildcard secret wildcard-downdetectordetector-com (replicated into this ns by
+# the kyverno wildcard-tls-sync policy) — retires the broken `myingress-cert`
+# (single-name + wildcard in one request = ACME "redundant domain" order error
+# since 2026-12-21) and keeps host names out of ACME orders / CT logs.
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
   name: authentik-ingress-ext
   namespace: authentik
-  annotations:
-    cert-manager.io/cluster-issuer: digitalocean-issuer
 spec:
   ingressClassName: haproxy-do
   rules:
@@ -24,5 +24,4 @@ spec:
   tls:
   - hosts:
     - authentik.downdetectordetector.com
-    - "*.downdetectordetector.com"
-    secretName: myingress-cert
+    secretName: wildcard-downdetectordetector-com

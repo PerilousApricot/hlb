@@ -3,3 +3,4 @@ kind: Kustomization
 resources:
   - cluster-issuer.yaml
   - sealed-secret-do-dns.yaml
+  - wildcard-certificate-downdetectordetector-com.yaml

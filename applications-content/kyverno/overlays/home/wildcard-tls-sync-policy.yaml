@@ -1,0 +1,87 @@
+# wildcard-tls-sync (t_9666ffcb) — replicate the zone wildcard Secret into
+# every opted-in namespace, so Ingresses in different namespaces converge on
+# the SAME stable secretName without minting duplicate ACME orders.
+#
+# Why this shape (all kind-proven on kyverno chart 3.10.0 / v1.20.0, 2026-12-22):
+#   * kyverno v1.20 refuses to CREATE legacy kyverno.io ClusterPolicies at all
+#     ("removed execution of legacy kyverno.io policy types") — the lane must
+#     ride the new policies.kyverno.io/v1 GeneratingPolicy (resource.Get +
+#     generator.Apply).
+#   * evaluation.synchronize is implemented as a CLUSTER-WIDE watch on the
+#     source's resource type (dynamic_watcher asks for secrets watch at cluster
+#     scope). That RBAC is far broader than this lane deserves, so synchronize
+#     is left DISABLED and renewal propagation is an explicit second policy
+#     triggered by the canonical Secret's own UPDATE events.
+#   * clone downstreams carry generate.kyverno.io/* provenance labels and no
+#     ownerReferences (verified) — deleting these policies does not GC live
+#     Secret copies.
+#
+# Lane A (join): a Namespace CREATE/UPDATE carrying the opt-in label
+# hlb/wildcard-cert=enabled (same label the rewrite MutatingPolicy gates on)
+# receives the current canonical Secret. generateExisting scans namespaces at
+# policy-apply time so bootstrapping an already-labelled ns needs no nudge.
+#
+# Lane B (renew): any CREATE/UPDATE of the canonical Secret
+# (cert-manager/wildcard-downdetectordetector-com, pinned by resourceNames)
+# re-Applys it into every consumer namespace below. Adding a consumer
+# namespace = label it, add the writer RoleBinding, add one Apply line here —
+# in the same git PR.
+#
+# RBAC for this lane ships in rbac-wildcard-tls-sync.yaml (kyverno
+# background-controller gets get on the source by resourceName + write on
+# secrets only in the consumer namespaces; deliberately NO cluster watch).
+apiVersion: policies.kyverno.io/v1
+kind: GeneratingPolicy
+metadata:
+  name: wildcard-tls-sync-join
+  labels:
+    app.kubernetes.io/part-of: hlb-certs
+spec:
+  evaluation:
+    generateExisting:
+      enabled: true
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["namespaces"]
+  matchConditions:
+    - name: opted-in
+      expression: >-
+        'hlb/wildcard-cert' in object.metadata.labels
+        && object.metadata.labels['hlb/wildcard-cert'] == 'enabled'
+  variables:
+    - name: nsName
+      expression: object.metadata.name
+    - name: source
+      expression: resource.Get("v1", "secrets", "cert-manager", "wildcard-downdetectordetector-com")
+  generate:
+    - expression: generator.Apply(variables.nsName, [variables.source])
+---
+apiVersion: policies.kyverno.io/v1
+kind: GeneratingPolicy
+metadata:
+  name: wildcard-tls-sync-renew
+  labels:
+    app.kubernetes.io/part-of: hlb-certs
+spec:
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["secrets"]
+        resourceNames: ["wildcard-downdetectordetector-com"]
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: cert-manager
+  variables:
+    - name: source
+      expression: resource.Get("v1", "secrets", "cert-manager", "wildcard-downdetectordetector-com")
+  generate:
+    - expression: generator.Apply("authelia", [variables.source])
+    - expression: generator.Apply("authentik", [variables.source])
+    - expression: generator.Apply("downdetectordetector", [variables.source])
+    - expression: generator.Apply("echoserver", [variables.source])
+    - expression: generator.Apply("forgejo", [variables.source])

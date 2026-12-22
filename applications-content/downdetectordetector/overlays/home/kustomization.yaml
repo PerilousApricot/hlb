@@ -3,5 +3,6 @@ kind: Kustomization
 resources:
 - deployment.yaml
 - ingress.yaml
+- namespace.yaml
 - placeholder-site.yaml
 - service.yaml

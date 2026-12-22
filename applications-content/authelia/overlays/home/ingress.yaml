@@ -3,12 +3,11 @@
 # (gating the login page would be a redirect loop); the gate lives on the
 # echoserver Ingress, which forwards failures here with an rd= parameter.
 #
-# TLS: ingress-shim + digitalocean-issuer (DNS-01 against the DO-hosted zone)
-# mints Certificate "foobaz-tls" for the exact host — same pattern as
-# downdetectordetector-ingress. The pre-existing wildcardtls secret is NOT
-# referenced: Ingress TLS secrets are namespace-local and this is a fresh
-# namespace (a per-host cert also sidesteps the n42 wildcard-host render bug
-# family entirely).
+# TLS: converged (t_9666ffcb) onto the zone wildcard secret
+# wildcard-downdetectordetector-com, minted once in the cert-manager ns and
+# replicated here by the kyverno wildcard-tls-sync policy. No ingress-shim
+# annotation: this Ingress no longer mints its own Certificate, so nothing
+# about this host ever reaches an ACME order or a CT log entry.
 #
 # request-set-headers: Authelia's own docs list X-Forwarded-Proto/Host/URI +
 # X-Forwarded-For as required for correct scheme/host/path detection behind a
@@ -23,7 +22,6 @@ metadata:
   name: authelia-ingress
   namespace: authelia
   annotations:
-    cert-manager.io/cluster-issuer: digitalocean-issuer
     # Opt-in to external-dns DNS management. Presence of this key is the
     # --annotation-filter match; value = the record name. Without it this
     # Ingress is invisible to external-dns (manual DNS records stay untouched).
@@ -50,4 +48,4 @@ spec:
   tls:
   - hosts:
     - foobaz.downdetectordetector.com
-    secretName: foobaz-tls
+    secretName: wildcard-downdetectordetector-com

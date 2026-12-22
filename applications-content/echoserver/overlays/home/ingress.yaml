@@ -34,15 +34,16 @@
 #     XHR, firstfactor login, session cookie HttpOnly+Secure on
 #     .downdetectordetector.com, Remote-User/Name/Groups/Email reaching the
 #     backend, wrong-password 401 + regulation counter, dual-stack binds.
-#   - TLS: ingress-shim + digitalocean-issuer mints per-host Certificate
-#     "echo-tls" (namespace-local; wildcardtls lives in the forgejo ns).
+#   - TLS: converged (t_9666ffcb) onto the zone wildcard secret
+#     wildcard-downdetectordetector-com (replicated into this ns by the kyverno
+#     wildcard-tls-sync policy) — no ingress-shim annotation, so this host
+#     never appears in an ACME order or CT log entry.
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
   name: echoserver-ingress
   namespace: echoserver
   annotations:
-    cert-manager.io/cluster-issuer: digitalocean-issuer
     # Opt-in to external-dns DNS management. Presence of this key is the
     # --annotation-filter match; value = the record name. Without it this
     # Ingress is invisible to external-dns (manual DNS records stay untouched).
@@ -70,4 +71,4 @@ spec:
   tls:
   - hosts:
     - echo.downdetectordetector.com
-    secretName: echo-tls
+    secretName: wildcard-downdetectordetector-com

@@ -1,0 +1,10 @@
+# Opt this namespace into the zone-wildcard TLS lane (t_9666ffcb):
+# kyverno replicates cert-manager/wildcard-downdetectordetector-com here and
+# rewrites any cert-manager Certificate that still asks for single hostnames
+# in the zone. Removing the label reverts the namespace to pre-policy behavior.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: echoserver
+  labels:
+    hlb/wildcard-cert: enabled
