@@ -5,6 +5,21 @@
 # hooks, so webhook cleanup still happens). `replicas=1` mirrors the live release's
 # user-supplied values verbatim; the chart consumes replicas under the per-controller
 # keys, so this is render-neutral (proven byte-identical vs live manifest, see git log).
+#
+# crds.install=false (t_9666ffcb, 2026-12-22): the chart's CRD templates must stay
+# OUT of Argo CD's apply set. Three of them (clusterpolicies.kyverno.io,
+# mutatingpolicies.policies.kyverno.io, policies.kyverno.io) render at ~1.5MB;
+# argocd v3.6.3 on this cluster applies with client-side semantics unless
+# ServerSideApply=true is passed ON THE OPERATION ITSELF — spec.syncPolicy
+# syncOptions are not honored by the sync code path here (proven twice live) —
+# and client-side stamping of `kubectl.kubernetes.io/last-applied-configuration`
+# over the 262144-byte annotation limit fails ("metadata.annotations: Too long")
+# on every bare sync, every time. The CRDs themselves are live and healthy
+# (v1.20.0) and carry NO Argo CD tracking-id, so dropping them from the target
+# set makes them invisible to prune (verified 2026-12-22) — exactly the chart's
+# documented crds.install=false mode. UPGRADE PROCEDURE: on any kyverno chart
+# version bump, apply the new chart's CRDs (helm template | kubectl apply
+# --server-side) BEFORE syncing this app.
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
@@ -21,6 +36,8 @@ spec:
       parameters:
       - name: replicas
         value: "1"
+      - name: crds.install
+        value: "false"
     repoURL: https://kyverno.github.io/kyverno/
     targetRevision: 3.10.0
   - path: applications-content/kyverno/overlays/{{ .Values.variant }}
@@ -29,8 +46,6 @@ spec:
   syncPolicy:
     syncOptions:
     - CreateNamespace=true
-    # Platform-forced: kyverno's clusterpolicies/mutatingpolicies/policies CRDs
-    # exceed the 256KiB last-applied-configuration annotation limit, so client-side
-    # apply fails on them ("Too long"). The live release was installed with
-    # server-side apply too — same lane. Proven in the first adoption sync.
+    # Kept for future builds that honor it (this build needs it at operation
+    # level instead); inert here. See crds.install comment above for history.
     - ServerSideApply=true
