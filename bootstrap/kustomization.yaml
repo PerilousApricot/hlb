@@ -12,6 +12,16 @@ patches:
     target:
       kind: ConfigMap
       name: argocd-cm
+  # keep server.insecure in the render so SSR re-applies cannot wipe it (see file header)
+  - path: cmd-params-server-insecure.yaml
+    target:
+      kind: ConfigMap
+      name: argocd-cmd-params-cm
+  # v4 pin for raw.githubusercontent.com while pod-side v6 TLS is broken (kanban t_c201cb73; see file header)
+  - path: repo-server-ipv4-pin.yaml
+    target:
+      kind: Deployment
+      name: argocd-repo-server
   # health gate for kyverno GeneratingPolicies (see file header: kyverno#18351)
   - path: health-generatingpolicy.yaml
     target:

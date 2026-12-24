@@ -1,0 +1,26 @@
+# t_95442581 — pin argocd-server's server.insecure explicitly to "false".
+#
+# WHY: the upstream install.yaml renders argocd-cmd-params-cm with NO data,
+# so once bootstrap/ is applied with `kubectl apply --server-side
+# --force-conflicts`, SSR field-owns the CM and WIPES any live-only keys —
+# exactly what happened on mustard during t_9893e98b: the wipe coincided
+# with argocd-server stuck NotReady (HTTP readiness probes on :8080 timing
+# out) and the tailscale edge 502ing; restoring server.insecure="false" +
+# pod restart returned it to Ready/200. Pinning the value in the render
+# makes bootstrap re-application idempotent with the live contract below.
+#
+# Measured on mustard (argocd v3.6.7, ns hlb) with this exact value set:
+#   - TLS handshake on :8080 completes (service maps https 443 -> 8080;
+#     the tailscale edge proxy backend is https+insecure://argocd-server:443
+#     and requires that TLS — server.insecure: "true" would serve cleartext
+#     there and 502 the edge the other way).
+#   - plaintext GET :8080/healthz answers "307 -> https" — kubelet probes
+#     accept 200-399, so the install.yaml httpGet-scheme-HTTP readiness/
+#     liveness probes pass.
+# Do not flip this key without re-verifying BOTH the probes and the edge.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: argocd-cmd-params-cm
+data:
+  server.insecure: "false"

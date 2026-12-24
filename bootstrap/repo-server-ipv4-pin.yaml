@@ -1,0 +1,25 @@
+# t_95442581 — pin raw.githubusercontent.com to IPv4 in argocd-repo-server.
+#
+# WHY: pod-side IPv6 TLS to the internet on mustard is an MTU blackhole
+# (flannel.1 mtu 1450 > tailnet path ~1280 — TCP connects, TLS cert flight
+# is silently dropped; root fix tracked in kanban t_c201cb73). CoreDNS
+# answers raw.githubusercontent.com with AAAA records ONLY, so kustomize's
+# fetch of this repo's own resource
+#   https://raw.githubusercontent.com/argoproj/argo-cd/stable/manifests/install.yaml
+# inside repo-server is forced onto broken v6 and hangs -> the `argocd`
+# Application fails with a ComparisonError (manifest generation timeout).
+# hostAliases forces the v4 Fastly anycast, which works from pods today.
+#
+# REMOVAL: once t_c201cb73 lands (pod v6 TLS completes on both nodes),
+# delete this patch and the kustomization reference.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: argocd-repo-server
+spec:
+  template:
+    spec:
+      hostAliases:
+        - ip: 185.199.108.133
+          hostnames:
+            - raw.githubusercontent.com
