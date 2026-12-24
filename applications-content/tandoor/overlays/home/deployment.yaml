@@ -69,6 +69,36 @@ spec:
       # (same doctrine as mealie/overlays/home/deployment.yaml).
       nodeSelector:
         kubernetes.io/hostname: mustard
+      # Pod DNS is rebuilt from scratch to strip the host-injected tailnet
+      # SEARCH DOMAINS (smelt-pride.ts.net, melo.photos). Verified on mustard
+      # 2026-12-23 (t_8db3f3e7): this image is Alpine/musl; with kubelet's
+      # default ClusterFirst those suffixes get queried BEFORE every external
+      # name (ndots:5), and the melo.photos upstream answers NOERROR/0-records
+      # with SOA — which makes musl's getaddrinfo abort with "[Errno -5] Name
+      # has no usable address" before the absolute name is ever tried. Result:
+      # every server-side egress fetch died — the /welcome wizard's "Open
+      # Data" step (GET api/import-open-data/ -> 500, 'Error while fetching')
+      # and the URL recipe importer. kind e2e on the same host DNS chain
+      # (dnsfix cluster): stock pod FAILS raw.githubusercontent.com with the
+      # identical errno; dnsPolicy None + cluster-local-only search list
+      # resolves external names (incl. single-dot), short svc names
+      # (kubernetes.default), 2-label svc names, and fetches the wizard's
+      # meta.json HTTP 200. NB: dnsConfig.searches under ClusterFirst only
+      # MERGE (poison survives); only dnsPolicy None replaces the list.
+      # ndots stays 5 (k8s convention for short-name search); nameservers are
+      # mustard's kube-dns dual-stack ClusterIPs (primary + IPv4).
+      dnsPolicy: None
+      dnsConfig:
+        nameservers:
+        - fd6d:fe92:43::a
+        - 10.123.0.10
+        searches:
+        - tandoor.svc.cluster.local
+        - svc.cluster.local
+        - cluster.local
+        options:
+        - name: ndots
+          value: "5"
       securityContext:
         runAsNonRoot: true
         runAsUser: 1000
