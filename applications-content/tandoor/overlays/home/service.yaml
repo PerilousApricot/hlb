@@ -1,0 +1,15 @@
+# ClusterIP only; ingest is the tailscale Ingress (ingress.yaml). Same shape
+# as mealie: the tailscale proxy hits svc:tandoor:80, nginx inside the pod
+# listens on 8080 (TANDOOR_PORT, non-root — see deployment.yaml).
+apiVersion: v1
+kind: Service
+metadata:
+  name: tandoor
+  namespace: tandoor
+spec:
+  selector:
+    app.kubernetes.io/name: tandoor
+  ports:
+  - name: http
+    port: 80
+    targetPort: http

@@ -1,0 +1,183 @@
+# Tandoor Recipes — household recipe manager, Postgres backend (Zalando
+# operator, same cluster CR kind as authentik's DB; see postgres-cluster.yaml).
+#
+# Image facts, verified 2026-12-23 against ghcr.io/tandoorrecipes/recipes
+# 2.7.12 (upstream release 2026-12-23, == the `latest` tag; OCI index digest
+# sha256:03b17d8e70b94ea940df0e2d4ce39eacf25f89e8e1d15faeab44d69db6aea2d4,
+# multi-arch amd64+arm64):
+#   - Tandoor 2 bundles nginx INSIDE the container (Dockerfile: EXPOSE 80
+#     8080; boot.sh renders http.d/Recipes.conf.template with envsubst,
+#     starts nginx, then execs gunicorn on unix socket /tmp/tandoor.sock).
+#     nginx proxies all dynamic traffic to gunicorn and serves /media +
+#     /static itself. We therefore probe/expose the NGINX port, never 8080-
+#     as-gunicorn (that TCP port is a Tandoor-1 leftover; gunicorn no longer
+#     binds a TCP socket).
+#   - TANDOOR_PORT env = the nginx listen port. Default 80 is a privileged
+#     port; we run as uid/gid 1000 (mealie house pattern), so we move nginx
+#     to 8080. The image is explicitly non-root-friendly: gunicorn socket,
+#     nginx pid/temp paths (/tmp/nginx.pid, /tmp/*_temp), and http.d config
+#     templating (chmod 1777 + sticky on /opt/recipes/http.d) all live in
+#     non-privileged locations (Dockerfile + nginx template comments).
+#   - MEDIA_ROOT/STATIC_ROOT defaults /opt/recipes/{media,static}files are
+#     the paths boot.sh envsubsts and collectstatic writes — both are on the
+#     PVC below (staticfiles is rebuilt with --clear each boot; persisting it
+#     anyway avoids a cold cache and matches the upstream compose volumes).
+#   - Required env (docs.tandoor.dev/system/configuration): SECRET_KEY (>=50
+#     chars, from the SealedSecret; boot.sh also honors SECRET_KEY_FILE but
+#     secretKeyRef is the mealie-style wiring we keep), DEBUG=0 (the image
+#     default, set explicitly per card), ALLOWED_HOSTS, DB_ENGINE +
+#     POSTGRES_{HOST,PORT,DB,USER,PASSWORD}. boot.sh refuses to start without
+#     SECRET_KEY and pg_isready-waits for POSTGRES_HOST before migrate.
+#   - USER_NAME / API_ROOT_PATH from the card body are Mealie settings, not
+#     Tandoor's — verified absent from Tandoor docs/boot.sh; not set here.
+#   - ENABLE_SIGNUP=1 is deliberate and TEMPORARY: Tandoor seeds no admin on
+#     an empty DB — the first account comes from the web signup page. Once
+#     the owner has signed up, flip to 0 in git (recommended follow-up;
+#     tailnet-only exposure bounds the window meanwhile).
+#
+# FIRST BOOT runs django migrate + collectstatic before nginx serves real
+# pages (upstream docs say allow 2-3 min) — startupProbe budget matches.
+#
+# Sizing: gunicorn 3 workers x 2 threads by default; we cap at 2 workers for
+# a household load and keep requests/limits in mealie's league (50m/512Mi ->
+# 1Gi). Requests are scheduling honesty, same doctrine as mealie.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: tandoor
+  namespace: tandoor
+  labels:
+    app.kubernetes.io/name: tandoor
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate  # RWO local-path PVC + single Postgres: never two pods at once
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: tandoor
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: tandoor
+    spec:
+      # local-path PVs are node-bound; family data belongs on the home node
+      # (same doctrine as mealie/overlays/home/deployment.yaml).
+      nodeSelector:
+        kubernetes.io/hostname: mustard
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        fsGroupChangePolicy: OnRootMismatch
+      containers:
+      - name: tandoor
+        # 2.7.12 == upstream latest @ digest sha256:03b17d8e70b94ea940df0e2d4ce39eacf25f89e8e1d15faeab44d69db6aea2d4
+        image: ghcr.io/tandoorrecipes/recipes:2.7.12
+        ports:
+        - name: http
+          containerPort: 8080
+        env:
+        # nginx listen port (must be >=1024 for runAsNonRoot; see header).
+        - name: TANDOOR_PORT
+          value: "8080"
+        - name: SECRET_KEY
+          valueFrom:
+            secretKeyRef:
+              name: tandoor-secrets
+              key: secret_key
+        - name: DEBUG
+          value: "0"
+        # Comma list: the tailnet FQDN nginx/gunicorn actually see (Host is
+        # forwarded verbatim by the tailscale proxy) + in-cluster service DNS
+        # for the local curl checks and the probes.
+        - name: ALLOWED_HOSTS
+          value: tandoor.smelt-pride.ts.net,tandoor,tandoor.tandoor,tandoor.tandoor.svc.cluster.local,localhost
+        - name: TZ
+          value: America/Chicago
+        # Signup page must stay reachable until the owner creates the first
+        # account (see header) — tighten to "0" in a follow-up commit.
+        - name: ENABLE_SIGNUP
+          value: "1"
+        - name: GUNICORN_WORKERS
+          value: "2"
+        - name: DB_ENGINE
+          value: django.db.backends.postgresql
+        # <name>.<namespace> form — the authentik-proven house pattern
+        # (acid-minimal-cluster2.postgres-operator). The 4-label
+        # *.svc.cluster.local FQDN is NOT safe here: alpine's musl resolver
+        # fails it outright in kind (empty AAAA + host-injected tailnet
+        # search domains), and mustard pods carry the same injected
+        # smelt-pride.ts.net/melo.photos search list. Verified 2026-12-23.
+        - name: POSTGRES_HOST
+          value: acid-minimal-cluster3.tandoor
+        - name: POSTGRES_PORT
+          value: "5432"
+        - name: POSTGRES_DB
+          value: tandoor
+        - name: POSTGRES_USER
+          valueFrom:
+            secretKeyRef:
+              name: tandoor.db-user.acid-minimal-cluster3.credentials.postgresql.acid.zalan.do
+              key: username
+        - name: POSTGRES_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: tandoor.db-user.acid-minimal-cluster3.credentials.postgresql.acid.zalan.do
+              key: password
+        # Probes hit nginx's /openapi/ on 127.0.0.1 — the one unauthenticated
+        # 200 endpoint (verified in kind 2026-12-23; upstream's own
+        # commented-out Docker HEALTHCHECK used the same path). Must be EXEC
+        # probes: Tandoor validates Host via Django ALLOWED_HOSTS, the kubelet
+        # would send the pod IP (400), and httpGet 'host:' changes the DIAL
+        # target (node-side DNS cannot resolve cluster names), not the header.
+        # The exec runs inside the pod with an explicit Host header — proven
+        # exit-0 via kubectl exec in kind. /setup/ serves 200 on an empty DB
+        # (verified) — the owner's first-boot account page behind / .
+        # First boot: pg_isready wait + migrate + collectstatic. Mirror
+        # mealie's 5s x 60 = 5 min patience.
+        startupProbe:
+          exec:
+            command:
+            - venv/bin/python
+            - -c
+            - import sys,urllib.request as u; r=u.urlopen(u.Request("http://127.0.0.1:8080/openapi/",headers={"Host":"tandoor.smelt-pride.ts.net"}),timeout=5); sys.exit(0 if r.status==200 else 1)
+          periodSeconds: 5
+          timeoutSeconds: 5
+          failureThreshold: 60
+        readinessProbe:
+          exec:
+            command:
+            - venv/bin/python
+            - -c
+            - import sys,urllib.request as u; r=u.urlopen(u.Request("http://127.0.0.1:8080/openapi/",headers={"Host":"tandoor.smelt-pride.ts.net"}),timeout=5); sys.exit(0 if r.status==200 else 1)
+          periodSeconds: 10
+          timeoutSeconds: 5
+        livenessProbe:
+          exec:
+            command:
+            - venv/bin/python
+            - -c
+            - import sys,urllib.request as u; r=u.urlopen(u.Request("http://127.0.0.1:8080/openapi/",headers={"Host":"tandoor.smelt-pride.ts.net"}),timeout=5); sys.exit(0 if r.status==200 else 1)
+          periodSeconds: 30
+          timeoutSeconds: 5
+        resources:
+          requests:
+            cpu: 50m
+            memory: 512Mi
+          limits:
+            memory: 1Gi
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+        volumeMounts:
+        - name: data
+          mountPath: /opt/recipes/mediafiles
+        - name: data
+          mountPath: /opt/recipes/staticfiles
+      volumes:
+      - name: data
+        persistentVolumeClaim:
+          claimName: tandoor-data

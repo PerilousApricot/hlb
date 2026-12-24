@@ -1,0 +1,42 @@
+# Tandoor's database: its OWN Zalando cluster (owner ruling 2026-12-23 — do
+# NOT co-locate onto authentik's acid-minimal-cluster2). Facts verified live
+# 2026-12-23: operator ghcr.io/zalando/postgres-operator v2.0.3 (helm chart
+# 2.0.3, ns postgres-operator) with watched_namespace="*" (CRs accepted in any
+# ns) and enable_cross_namespace_secret=true.
+#
+# The user key `tandoor.db_user` is the cross-namespace-secret form
+# {namespace}.{username} (docs/reference/cluster_manifest.md @ v2.0.3): the
+# operator creates the role and writes the credentials Secret into ns tandoor
+# as tandoor.db-user.acid-minimal-cluster3.credentials.postgresql.acid.zalan.do
+# (secret_name_template {username}.{cluster}.credentials.{tprkind}.{tprgroup},
+# underscore rendered as dash in the k8s name). Same mechanism authentik's
+# live lane uses. Never paste these values anywhere; the Deployment consumes
+# them via secretKeyRef.
+#
+# Deliberate deviation from the cluster2 pattern: role flags are [] (plain
+# LOGIN + db owner via the databases map) instead of superuser+createdb —
+# Django migrations only need ownership of the `tandoor` database. PG 17 +
+# 1 instance + 1Gi match cluster2's house sizing; no LoadBalancer/NodePort
+# (operator defaults keep those off; in-cluster access only).
+#
+# Teardown note: deleting this Application cascades the CR away and the
+# operator (enable_secrets_deletion=true) also deletes the credential secret;
+# the data PVC is NOT owner-referenced (operator keeps it, Zalando design).
+apiVersion: acid.zalan.do/v1
+kind: postgresql
+metadata:
+  name: acid-minimal-cluster3
+  namespace: tandoor
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  teamId: acid
+  numberOfInstances: 1
+  postgresql:
+    version: "17"
+  volume:
+    size: 1Gi
+  databases:
+    tandoor: tandoor.db_user
+  users:
+    tandoor.db_user: []

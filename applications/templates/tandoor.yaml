@@ -1,0 +1,23 @@
+# "tandoor" — self-hosted recipe manager (Tandoor Recipes), A/B trial against
+# mealie (t_2ee6079b). Postgres-backed by the in-cluster Zalando operator;
+# tailnet-only. Content-only Application for the app payload; the postgresql
+# CR rides in the same kustomize so DB + app sync as one unit.
+# Ship note: the root hlb app tracks the remote default branch at HEAD — this
+# app appears on mustard only after the branch is merged to main.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: tandoor
+  namespace: hlb
+spec:
+  destination:
+    namespace: tandoor
+    server: https://kubernetes.default.svc
+  project: default
+  source:
+    path: applications-content/tandoor/overlays/{{ .Values.variant }}
+    repoURL: https://github.com/perilousApricot/hlb
+    targetRevision: HEAD
+  syncPolicy:
+    syncOptions:
+    - CreateNamespace=true

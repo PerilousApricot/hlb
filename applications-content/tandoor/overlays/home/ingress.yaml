@@ -1,0 +1,34 @@
+# Tailnet-only exposure (mirror of mealie's overlays/home/ingress.yaml, incl.
+# commit 0a0084c). tailscale class + ProxyGroup "ingress" + the REQUIRED
+# tailscale.com/http-redirect: "true" bootstrap annotation: without it the
+# operator deadlocks on a brand-new hostname (advertise waits for cert, cert
+# waits for advertise — tailscale#21247-adjacent; value must be the string
+# "true"). With tailnet ACL autoApprovers svc rule ("tag:k8s": ["tag:k8s"])
+# expect VIP + LE cert + status on the order of minutes after sync.
+# Served FQDN derives from spec.tls[0].hosts[0] = "tandoor" →
+# tandoor.smelt-pride.ts.net; ALLOWED_HOSTS in deployment.yaml covers it.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: tandoor-ingress
+  namespace: tandoor
+  annotations:
+    tailscale.com/proxy-group: ingress
+    tailscale.com/http-redirect: "true"
+spec:
+  ingressClassName: tailscale
+  rules:
+  - http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: tandoor
+            # Must match the Service port (80); ingress controllers skip
+            # rules silently on a backend port the Service doesn't expose.
+            port:
+              number: 80
+  tls:
+  - hosts:
+    - tandoor

@@ -1,0 +1,20 @@
+# Media uploads + rebuilt staticfiles (the DATABASE lives on the Zalando
+# cluster3 PVC — this mirrors mealie's single-PVC footprint, not its sqlite).
+# No storageClassName: cluster default local-path, node-bound, Deployment
+# pins to mustard — all identical doctrine to mealie/overlays/home/pvc.yaml.
+# 5Gi matches mealie's hint; local-path does not enforce quotas.
+#
+# Teardown: deleting the Application does NOT delete this PVC (data-loss
+# guard). Removing the data for real:
+#   kubectl delete pvc tandoor-data -n tandoor
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: tandoor-data
+  namespace: tandoor
+spec:
+  accessModes:
+  - ReadWriteOnce
+  resources:
+    requests:
+      storage: 5Gi
