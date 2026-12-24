@@ -1,0 +1,15 @@
+# ClusterIP only; ingress is the tailscale Ingress (ingress.yaml).
+# In-cluster endpoint: kitchenowl.kitchenowl.svc.cluster.local:80 -> pod :8080
+# (dual-stack: uWSGI binds one [::] socket, v4-mapped — same note as mealie).
+apiVersion: v1
+kind: Service
+metadata:
+  name: kitchenowl
+  namespace: kitchenowl
+spec:
+  selector:
+    app.kubernetes.io/name: kitchenowl
+  ports:
+  - name: http
+    port: 80
+    targetPort: http

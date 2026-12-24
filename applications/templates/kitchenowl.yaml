@@ -1,0 +1,27 @@
+# "kitchenowl" — mobile-first grocery list / recipe / meal-planner for the
+# family (third arm of the mealie-vs-tandoor-vs-kitchenowl comparison).
+# Content-only Application (no upstream chart): Deployment + PVC + Service +
+# SealedSecret + tailscale Ingress, kustomized under
+# applications-content/kitchenowl/overlays/.
+# DB note: upstream v0.9.x dropped MongoDB entirely (old card text is stale) —
+# the pinned all-in-one image runs SQLite on the PVC; postgres is an optional
+# env-var switch if the owner ever wants it on the Zalando operator.
+# Ship note: the root hlb app tracks the remote default branch at HEAD — this
+# app appears on mustard only after the branch is merged to main.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: kitchenowl
+  namespace: hlb
+spec:
+  destination:
+    namespace: kitchenowl
+    server: https://kubernetes.default.svc
+  project: default
+  source:
+    path: applications-content/kitchenowl/overlays/{{ .Values.variant }}
+    repoURL: https://github.com/perilousApricot/hlb
+    targetRevision: HEAD
+  syncPolicy:
+    syncOptions:
+    - CreateNamespace=true

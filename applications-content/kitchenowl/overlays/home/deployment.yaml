@@ -1,0 +1,148 @@
+# KitchenOwl — self-hosted grocery list / recipe manager / meal planner
+# (AGPL-3.0), the third arm of the recipe-app comparison. Native mobile apps
+# make this the family's phone-first option; server side it is a Flask API +
+# Flutter web frontend.
+#
+# Image facts, verified 2026-12-23 against the v0.9.1 tag (latest upstream
+# stable release, published 2026-11-30; Docker Hub multi-arch amd64+arm64,
+# index digest sha256:e7526a4df44c779dfd70da6e46d9ec77b2d934fbafd1e7ebbcab75e4d49d8ac1,
+# amd64 child sha256:edd8f07949d179f4ca3860d20b7fcf671d0b02b23875cca272563468f9555562):
+#   - This is the ALL-IN-ONE image (upstream docs call it "single"): the
+#     kitchenowl repo's root Dockerfile bakes the Flutter web build into the
+#     same image as the Flask backend. One uWSGI process ("web" mount in
+#     backend/wsgi.ini) listens on [::]:8080, serves the static frontend, and
+#     routes /api, /mcp and socket.io to the Flask app over the uwsgi protocol
+#     on :5000 in-container. There is NO separate web/realtime container and
+#     NO nginx — one Service port (8080) is the whole graph. Chosen over the
+#     multiservice (kitchenowl-web + kitchenowl-backend) split for one pod /
+#     one PVC / one Service: apples-to-apples with mealie's shape, and the
+#     frontend's BACK_URL uwsgi hop is an implementation detail we then never
+#     manage. WebSocket support is baked in (uwsgi http-websockets).
+#   - ARCHITECTURE CHANGE vs the task card: v0.9.x has NO MongoDB. Upstream
+#     moved to SQLAlchemy with SQLite by default and PostgreSQL optional
+#     (backend/app/config.py: DB_DRIVER=sqlite|postgresql). The mongo era ended
+#     upstream; nothing here needs an operator. SQLite on the PVC, same
+#     posture as mealie (see DB posture in the DB section below).
+#   - listens on TCP 8080 (EXPOSE 8080; wsgi.ini "[web] http = [::]:8080";
+#     dual-stack IPv6 socket, same note as mealie).
+#   - image HEALTHCHECK is `uwsgi_curl localhost:5000
+#     /api/health/8M4F88S8ooi4sMbLBfkkV7ctWwgibW6V`. The kube probes below use
+#     the same secret-token health route through the public 8080 listener —
+#     the token is fixed in the image; it keeps casual scanners off, but do
+#     not treat it as auth. Response is JSON {msg, version, oidc_provider...}
+#     (backend/app/controller/health_controller.py), no DB round trip needed,
+#     so probes stay green during transient DB stalls by design.
+#   - entrypoint entrypoint.sh: as root it chowns $STORAGE_PATH and re-execs
+#     via gosu as the image's `kitchenowl` user — uid/gid 1000 exactly
+#     (Dockerfile: useradd -u 1000 -g kitchenowl). We run as 1000 with fsGroup
+#     1000, so the chown path is skipped, like mealie. Then it runs
+#     `flask db upgrade` (alembic) + default-item import BEFORE opening the
+#     listener: startupProbe below allows 5s x 120 = 10 min for the first
+#     migration to be safe on cold install.
+#   - everything stateful lives under /data (STORAGE_PATH): database.db
+#     (SQLite, WAL mode on) + upload/ for recipe images — the PVC below.
+#
+# FIRST BOOT / ACCESS POLICY: signup is normally closed (OPEN_REGISTRATION
+# defaults to false upstream). We ship OPEN_REGISTRATION="true" so the owner
+# can create the first account from the web UI — KitchenOwl has no seeded
+# admin and no CLI user creation (backend/manage.py has no such command; the
+# /signup route is only REGISTERED when OPEN_REGISTRATION is set). Exposure is
+# tailnet-only, but "tailnet-only" means anyone/anything with tailnet access
+# could self-register; the owner should create the account immediately and
+# then flip OPEN_REGISTRATION to "false" in this file (further users get added
+# inside the app). The owner must also change nothing else — there are no
+# default credentials to rotate (contrast mealie's changeme admin).
+#
+# Resources: household single-family load. uwsgi+gevent Flask with gunicorn-
+# class worker pool is heavier than mealie's single process but lighter than
+# gunicorn+tornado tandoor; requests comparable to mealie, limit 1.5x mealie's
+# 1Gi because the image bundles the recipe-scraper/LLM-parser Python stack.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kitchenowl
+  namespace: kitchenowl
+  labels:
+    app.kubernetes.io/name: kitchenowl
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate  # SQLite is single-writer and the PVC is RWO: never two pods at once
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: kitchenowl
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: kitchenowl
+    spec:
+      # local-path PVs are node-bound and the family data belongs on the home
+      # node; same locality convention as mealie.
+      nodeSelector:
+        kubernetes.io/hostname: mustard
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        fsGroupChangePolicy: OnRootMismatch
+      containers:
+      - name: kitchenowl
+        # Pinned to the v0.9.1 index digest above (2026-11-30 stable). Bump by
+        # tag review, then re-pin in a fresh PR.
+        image: tombursch/kitchenowl:v0.9.1
+        ports:
+        - name: http
+          containerPort: 8080
+        env:
+        - name: JWT_SECRET_KEY
+          valueFrom:
+            secretKeyRef:
+              name: kitchenowl-secrets
+              key: jwt_secret_key
+        # Exact public URL (scheme included) — backend uses it for CORS/socket.io
+        # same-origin checks; must equal the tailscale Ingress hostname.
+        - name: FRONT_URL
+          value: https://kitchenowl.smelt-pride.ts.net
+        - name: OPEN_REGISTRATION
+          value: "true"   # owner: set "false" after creating the first account
+        - name: TZ
+          value: America/Chicago
+        # First boot runs alembic migrations + default-item import before the
+        # listener opens; give it generous patience.
+        startupProbe:
+          httpGet:
+            path: /api/health/8M4F88S8ooi4sMbLBfkkV7ctWwgibW6V
+            port: http
+          periodSeconds: 5
+          failureThreshold: 120
+        readinessProbe:
+          httpGet:
+            path: /api/health/8M4F88S8ooi4sMbLBfkkV7ctWwgibW6V
+            port: http
+          periodSeconds: 10
+          timeoutSeconds: 5
+        livenessProbe:
+          httpGet:
+            path: /api/health/8M4F88S8ooi4sMbLBfkkV7ctWwgibW6V
+            port: http
+          periodSeconds: 30
+          timeoutSeconds: 5
+        resources:
+          requests:
+            cpu: 50m
+            memory: 512Mi
+          limits:
+            memory: 1536Mi
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+        volumeMounts:
+        - name: data
+          mountPath: /data
+      volumes:
+      - name: data
+        persistentVolumeClaim:
+          claimName: kitchenowl-data

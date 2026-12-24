@@ -1,0 +1,35 @@
+# Tailnet-only exposure (same shape as mealie-ingress): tailscale class +
+# ProxyGroup "ingress" + http-redirect "true" (string — REQUIRED on a fresh
+# hostname to break the operator's advertise-before-cert deadlock; see
+# applications-content/mealie/overlays/home/ingress.yaml for the full
+# 2026-12-20 war story, kept verbatim-relevant here). Operator mints the
+# <host>.smelt-pride.ts.net cert itself; no cert-manager, no public DNS.
+# Served hostname must equal FRONT_URL in deployment.yaml.
+#
+# socket.io / WebSocket traffic rides the same 8080 listener through the
+# tailscale TLS proxy (uwsgi http-websockets enabled upstream).
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: kitchenowl-ingress
+  namespace: kitchenowl
+  annotations:
+    tailscale.com/proxy-group: ingress
+    tailscale.com/http-redirect: "true"
+spec:
+  ingressClassName: tailscale
+  rules:
+  - http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: kitchenowl
+            # Must match the Service port (80) — see mealie for the 404-ladder
+            # failure mode when it does not.
+            port:
+              number: 80
+  tls:
+  - hosts:
+    - kitchenowl
