@@ -30,10 +30,15 @@
 #     SECRET_KEY and pg_isready-waits for POSTGRES_HOST before migrate.
 #   - USER_NAME / API_ROOT_PATH from the card body are Mealie settings, not
 #     Tandoor's — verified absent from Tandoor docs/boot.sh; not set here.
-#   - ENABLE_SIGNUP=1 is deliberate and TEMPORARY: Tandoor seeds no admin on
-#     an empty DB — the first account comes from the web signup page. Once
-#     the owner has signed up, flip to 0 in git (recommended follow-up;
-#     tailnet-only exposure bounds the window meanwhile).
+#   - ENABLE_SIGNUP: shipped as 1 for first boot only (Tandoor seeds no admin
+#     on an empty DB — the first account comes from the web signup page),
+#     flipped to 0 on 2026-12-23 once the owner had signed up (t_8b86041a).
+#     At 0, cookbook's AllAuthCustomAdapter.is_open_for_signup() returns False
+#     and django-allauth rejects signup POSTs — that refusal is the live
+#     closure signal. NB: while signup was open, allauth headless signup
+#     IGNORED the payload password (has_usable_password=false); a fresh
+#     signup must set its password via account/password/change in its own
+#     authenticated session — worth fixing before any future signup window.
 #
 # FIRST BOOT runs django migrate + collectstatic before nginx serves real
 # pages (upstream docs say allow 2-3 min) — startupProbe budget matches.
@@ -95,10 +100,9 @@ spec:
           value: tandoor.smelt-pride.ts.net,tandoor,tandoor.tandoor,tandoor.tandoor.svc.cluster.local,localhost
         - name: TZ
           value: America/Chicago
-        # Signup page must stay reachable until the owner creates the first
-        # account (see header) — tighten to "0" in a follow-up commit.
+        # Closed 2026-12-23 after owner signup (t_8b86041a).
         - name: ENABLE_SIGNUP
-          value: "1"
+          value: "0"
         - name: GUNICORN_WORKERS
           value: "2"
         - name: DB_ENGINE

@@ -43,15 +43,13 @@
 #     (SQLite, WAL mode on) + upload/ for recipe images — the PVC below.
 #
 # FIRST BOOT / ACCESS POLICY: signup is normally closed (OPEN_REGISTRATION
-# defaults to false upstream). We ship OPEN_REGISTRATION="true" so the owner
-# can create the first account from the web UI — KitchenOwl has no seeded
-# admin and no CLI user creation (backend/manage.py has no such command; the
-# /signup route is only REGISTERED when OPEN_REGISTRATION is set). Exposure is
-# tailnet-only, but "tailnet-only" means anyone/anything with tailnet access
-# could self-register; the owner should create the account immediately and
-# then flip OPEN_REGISTRATION to "false" in this file (further users get added
-# inside the app). The owner must also change nothing else — there are no
-# default credentials to rotate (contrast mealie's changeme admin).
+# defaults to false upstream). We shipped OPEN_REGISTRATION="true" for first
+# boot only — KitchenOwl has no seeded admin and no CLI user creation
+# (backend/manage.py has no such command; the /signup route is only REGISTERED
+# when OPEN_REGISTRATION is set) — and flipped it to "false" on 2026-12-23
+# after the owner created their account (t_8b86041a). Further users get added
+# inside the app, never via signup. There are no default credentials to rotate
+# (contrast mealie's changeme admin).
 #
 # Resources: household single-family load. uwsgi+gevent Flask with gunicorn-
 # class worker pool is heavier than mealie's single process but lighter than
@@ -105,7 +103,7 @@ spec:
         - name: FRONT_URL
           value: https://kitchenowl.smelt-pride.ts.net
         - name: OPEN_REGISTRATION
-          value: "true"   # owner: set "false" after creating the first account
+          value: "false"  # closed 2026-12-23 after owner signup (t_8b86041a)
         - name: TZ
           value: America/Chicago
         # First boot runs alembic migrations + default-item import before the
