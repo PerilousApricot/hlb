@@ -1,0 +1,35 @@
+# Backend for the Hermes gateway Webapp running OUTSIDE the cluster, on the
+# mustard host itself (systemd --user hermes-gateway.service; webapp binds
+# 0.0.0.0:9120; verified serving 302 auth-gate on br0 at t_8f45eda4).
+#
+# Shape chosen (evidence, 2026-12-25, tailscale-operator 1.104.7 ProxyGroup):
+# the ingress proxies dial the backend Service's ClusterIP — `tailscale serve
+# status` inside hlb/ingress-0 shows every lane as `proxy http://<svc
+# ClusterIP>:<port>/`; kube-proxy then DNATs ClusterIP -> endpoints. So a
+# selectorless ClusterIP Service with a manual Endpoints object (this file)
+# exposes a host process with zero in-cluster pods. ExternalName was rejected:
+# it has no ClusterIP at all, which the operator's ingress routing requires
+# (upstream tailscale#10606), and it is the EGRESS primitive, not ingress.
+#
+# IPv4 SingleStack is LOAD-BEARING, do not relax: the webapp is an IPv4-only
+# socket (0.0.0.0 bind) and kube-proxy cannot DNAT a v6 ClusterIP to a v4
+# endpoint — while dual-stack Services on this cluster do get v6 serve targets
+# (see mealie's `http://[fd6d:...]:80/` line). Pinning IPv4 makes the operator
+# write a v4 target that kube-proxy can actually DNAT.
+apiVersion: v1
+kind: Service
+metadata:
+  name: hermes-webapp
+  namespace: hermes-webapp
+spec:
+  type: ClusterIP
+  ipFamilyPolicy: SingleStack
+  ipFamilies:
+  - IPv4
+  # Deliberately NO selector: endpoints are declared manually (endpoints.yaml).
+  ports:
+  - name: http
+    port: 80
+    # No targetPort: with a selectorless Service the Endpoints port (9120) IS
+    # the DNAT target verbatim; only the port NAME must match between Service
+    # and Endpoints for kube-proxy to program it.

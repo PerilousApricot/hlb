@@ -1,0 +1,21 @@
+# Manual endpoints for the selectorless Service (must share its name/namespace
+# — the endpoints API predates EndpointSlices and the endpointslice mirroring
+# controller turns this into a Slice kube-proxy programs).
+#
+# Address = mustard's k3s bridge br0 192.168.10.1: the host-side gateway of the
+# cluster network, RFC1918, static, and the bind the parent card (t_8f45eda4)
+# proved reachable (curl 302) from the k3s side. All host NICs are RFC1918 or
+# tailnet — nothing here is or becomes public. If br0's address ever changes,
+# this object is the ONLY place the IP is written.
+apiVersion: v1
+kind: Endpoints
+metadata:
+  name: hermes-webapp
+  namespace: hermes-webapp
+subsets:
+- addresses:
+  - ip: 192.168.10.1
+  ports:
+  - name: http
+    port: 9120
+    protocol: TCP

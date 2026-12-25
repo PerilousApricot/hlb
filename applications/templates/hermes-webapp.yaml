@@ -1,0 +1,29 @@
+# "hermes-webapp" — Hermes gateway Webapp (board/kanban UI) exposed on the
+# tailnet as hermes.smelt-pride.ts.net. The app is NOT a container: it runs
+# on the mustard HOST itself (systemd --user hermes-gateway.service, webapp
+# binds 0.0.0.0:9120 on RFC1918/tailnet-only NICs; auth gate = bundled
+# username/password BASIC, 302->/login unauth). This lane only routes to it.
+# Content-only Application (no Deployment): selectorless Service + manual
+# Endpoints (host br0 IP:port) + tailscale Ingress, kustomized under
+# applications-content/hermes-webapp/overlays/.
+# Ship note: the root hlb app tracks the remote default branch at HEAD — this
+# app appears on mustard only after the branch is merged to main, and both the
+# root hlb sync AND this child's first sync are owner clicks (no automated
+# syncPolicy anywhere in this repo).
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: hermes-webapp
+  namespace: hlb
+spec:
+  destination:
+    namespace: hermes-webapp
+    server: https://kubernetes.default.svc
+  project: default
+  source:
+    path: applications-content/hermes-webapp/overlays/{{ .Values.variant }}
+    repoURL: https://github.com/perilousApricot/hlb
+    targetRevision: HEAD
+  syncPolicy:
+    syncOptions:
+    - CreateNamespace=true
