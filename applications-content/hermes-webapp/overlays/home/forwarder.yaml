@@ -1,0 +1,76 @@
+# In-cluster TCP forwarder taking the backend role for the hermes-webapp Service.
+#
+# Why this exists: the tailscale operator ProxyGroup proxies dial the backend
+# Service's ClusterIP, and kube-proxy needs real endpoints to DNAT to. The
+# obvious shape for an off-cluster backend — selectorless Service + manual v1
+# Endpoints — is UNSYNCABLE on this fleet: argocd-cm `resource.exclusions`
+# ignores Endpoints and EndpointSlice objects fleet-wide (upstream default
+# noise-reduction rule), so ArgoCD never applies a git-declared Endpoints.
+# It silently reports Synced/Healthy while nothing DNATs — found live
+# 2026-12-25 after syncing fe1b2c3 (ClusterIP dial refused). A hostNetwork
+# holder pod does not work either: both nodes' InternalIPs are v6-only tailnet
+# addresses, and the IPv4 SingleStack Service below rejects v6 pod IPs.
+#
+# So the backend is a real pod with an IPv4 flannel IP: socat fork-listens on
+# 8080 and dials the host webapp over br0 (192.168.10.1:9120 — RFC1918; the
+# parent card t_8f45eda4 proved k3s reaches that bind: 302 auth gate).
+# Plain TCP copy: TLS terminates at the tailscale proxy and the webapp's
+# basic-auth gate fronts every byte past this hop. The lane stays tailnet-only
+# by construction — no NodePort, no ingress beyond tailscale class.
+#
+# Readiness is a real TCP connect to the webapp (exec socat), so if the host
+# gateway dies the endpoint goes NotReady and the proxy returns a clean 503
+# instead of socat connection resets. Liveness only tests socat itself.
+#
+# If br0's address ever changes, this file is the ONLY place the IP is written.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: hermes-webapp
+  namespace: hermes-webapp
+  labels:
+    app: hermes-webapp
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: hermes-webapp
+  template:
+    metadata:
+      labels:
+        app: hermes-webapp
+    spec:
+      nodeSelector:
+        kubernetes.io/hostname: mustard
+      containers:
+      - name: forwarder
+        image: alpine/socat:1.8.1.3
+        args:
+        - TCP-LISTEN:8080,fork,reuseaddr
+        - TCP:192.168.10.1:9120
+        ports:
+        - name: http
+          containerPort: 8080
+        readinessProbe:
+          exec:
+            command:
+            - /bin/sh
+            - -c
+            - printf '' | timeout 2 socat - TCP:192.168.10.1:9120 >/dev/null 2>&1
+          periodSeconds: 10
+          timeoutSeconds: 4
+          failureThreshold: 3
+        livenessProbe:
+          tcpSocket:
+            port: http
+          initialDelaySeconds: 5
+          periodSeconds: 20
+        resources:
+          requests:
+            cpu: 10m
+            memory: 16Mi
+          limits:
+            cpu: 200m
+            memory: 64Mi
