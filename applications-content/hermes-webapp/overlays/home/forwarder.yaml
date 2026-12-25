@@ -62,9 +62,17 @@ spec:
           periodSeconds: 10
           timeoutSeconds: 4
           failureThreshold: 3
+        # exec+loopback, NOT tcpSocket: kubelet dials tcpSocket probes at the
+        # pod's PRIMARY IP, which on mustard is the v6 flannel address — and
+        # socat's TCP-LISTEN binds IPv4 only, so tcpSocket liveness would kill
+        # a perfectly serving container every ~60s (observed live 2026-12-25).
+        # Loopback v4 always exists and tests exactly the socket in use.
         livenessProbe:
-          tcpSocket:
-            port: http
+          exec:
+            command:
+            - /bin/sh
+            - -c
+            - printf '' | timeout 2 socat - TCP:127.0.0.1:8080 >/dev/null 2>&1
           initialDelaySeconds: 5
           periodSeconds: 20
         resources:
